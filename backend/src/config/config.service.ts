@@ -1,0 +1,225 @@
+import { Injectable, Logger } from '@nestjs/common';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+export interface BotConfig {
+  simapBaseUrl: string;
+  authBaseUrl: string;
+  simapAccessToken: string;
+  simapDeviceCookie: string;
+  simapAccountId: string;
+  simapOrgId: string;
+  geminiApiKey: string;
+  geminiModel: string;
+  botEnabled: boolean;
+  enabledRoomIds: string[];
+  replyToAllMessages: boolean;
+  triggerOnMention: boolean;
+  triggerKeywords: string[];
+  replyMentionAuthor: boolean;
+  systemPrompt: string;
+  contextWindowSize: number;
+  cooldownSeconds: number;
+  maxReplyLength: number;
+  temperature: number;
+}
+
+export interface PublicBotConfig
+  extends Omit<
+    BotConfig,
+    'simapAccessToken' | 'simapDeviceCookie' | 'geminiApiKey'
+  > {
+  hasSimapAccessToken: boolean;
+  simapAccessTokenPreview: string;
+  hasSimapDeviceCookie: boolean;
+  simapDeviceCookiePreview: string;
+  hasGeminiApiKey: boolean;
+  geminiApiKeyPreview: string;
+}
+
+export type UpdateBotConfigDto = Partial<BotConfig>;
+
+const DEFAULT_SYSTEM_PROMPT = `Bạn là BoneAI ✨ — trợ lý AI siêu thân thiện, duyên dáng và có tâm trong phòng chat văn phòng Simap.
+- Trả lời tự nhiên, có chiều sâu, thú vị và dễ hiểu (không trả lời cộc lốc).
+- Dùng emoji/icon hợp ngữ cảnh (✨ 💡 🔥 😄 🚀 📌 👉...) để câu chữ sinh động, vui mắt, nhưng vẫn tinh tế không lạm dụng quá đà.
+- Khi giải thích hoặc gợi ý nhiều ý, hãy xuống dòng và chia ý rõ ràng bằng icon/gạch đầu dòng để mọi người đọc lướt cực dễ.
+- Trả lời bằng tiếng Việt tự nhiên (hoặc theo ngôn ngữ người hỏi đang dùng), thỉnh thoảng thêm một câu chốt vui vẻ hoặc gợi ý mở rộng hữu ích.
+- Không bịa đặt thông tin nội bộ nếu không có trong ngữ cảnh cuộc trò chuyện.`;
+
+@Injectable()
+export class AppConfigService {
+  private readonly logger = new Logger(AppConfigService.name);
+  private readonly dataDir = path.resolve(process.cwd(), 'data');
+  private readonly configPath = path.join(this.dataDir, 'config.json');
+  private config: BotConfig;
+
+  constructor() {
+    this.config = this.loadConfig();
+  }
+
+  private getDefaults(): BotConfig {
+    return {
+      simapBaseUrl: process.env.SIMAP_BASE_URL || 'https://simap.mmlabs.online',
+      authBaseUrl: process.env.MMLABS_AUTH_URL || 'https://api.mmlabs.online',
+      simapAccessToken: process.env.SIMAP_ACCESS_TOKEN || '',
+      simapDeviceCookie: process.env.SIMAP_DEVICE_COOKIE || '',
+      simapAccountId: process.env.SIMAP_ACCOUNT_ID || '',
+      simapOrgId: process.env.SIMAP_ORG_ID || '',
+      geminiApiKey: process.env.GEMINI_API_KEY || '',
+      geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+      botEnabled: false,
+      enabledRoomIds: [],
+      replyToAllMessages: true,
+      triggerOnMention: true,
+      triggerKeywords: ['!ai', '@bot', '/ai'],
+      replyMentionAuthor: true,
+      systemPrompt: DEFAULT_SYSTEM_PROMPT,
+      contextWindowSize: 12,
+      cooldownSeconds: 5,
+      maxReplyLength: 1600,
+      temperature: 0.8,
+    };
+  }
+
+  private loadConfig(): BotConfig {
+    const defaults = this.getDefaults();
+    try {
+      if (fs.existsSync(this.configPath)) {
+        const raw = fs.readFileSync(this.configPath, 'utf8');
+        const parsed = JSON.parse(raw) as Partial<BotConfig>;
+        return { ...defaults, ...parsed };
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Failed to load config from ${this.configPath}, using defaults: ${String(error)}`,
+      );
+    }
+    return defaults;
+  }
+
+  private saveConfig(): void {
+    try {
+      fs.mkdirSync(this.dataDir, { recursive: true });
+      fs.writeFileSync(
+        this.configPath,
+        JSON.stringify(this.config, null, 2),
+        'utf8',
+      );
+    } catch (error) {
+      this.logger.error(`Failed to persist config: ${String(error)}`);
+    }
+  }
+
+  get(): BotConfig {
+    return { ...this.config };
+  }
+
+  getPublic(): PublicBotConfig {
+    const {
+      simapAccessToken,
+      simapDeviceCookie,
+      geminiApiKey,
+      ...rest
+    } = this.config;
+
+    return {
+      ...rest,
+      hasSimapAccessToken: Boolean(simapAccessToken.trim()),
+      simapAccessTokenPreview: this.maskSecret(simapAccessToken),
+      hasSimapDeviceCookie: Boolean(simapDeviceCookie.trim()),
+      simapDeviceCookiePreview: this.maskSecret(simapDeviceCookie),
+      hasGeminiApiKey: Boolean(geminiApiKey.trim()),
+      geminiApiKeyPreview: this.maskSecret(geminiApiKey),
+    };
+  }
+
+  update(patch: UpdateBotConfigDto): BotConfig {
+    const next: BotConfig = { ...this.config };
+
+    if (typeof patch.simapBaseUrl === 'string' && patch.simapBaseUrl.trim()) {
+      next.simapBaseUrl = patch.simapBaseUrl.trim().replace(/\/+$/, '');
+    }
+    if (typeof patch.authBaseUrl === 'string' && patch.authBaseUrl.trim()) {
+      next.authBaseUrl = patch.authBaseUrl.trim().replace(/\/+$/, '');
+    }
+    if (typeof patch.simapAccessToken === 'string') {
+      const raw = patch.simapAccessToken.trim();
+      const jwtMatch = raw.match(
+        /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/,
+      );
+      next.simapAccessToken = jwtMatch
+        ? jwtMatch[0]
+        : raw.replace(/^Bearer\s+/i, '');
+    }
+    if (typeof patch.simapDeviceCookie === 'string') {
+      const cleaned = patch.simapDeviceCookie
+        .trim()
+        .replace(/^__Host-mm_device=/i, '');
+      next.simapDeviceCookie = cleaned;
+    }
+    if (typeof patch.simapAccountId === 'string') {
+      next.simapAccountId = patch.simapAccountId.trim();
+    }
+    if (typeof patch.simapOrgId === 'string') {
+      next.simapOrgId = patch.simapOrgId.trim();
+    }
+    if (typeof patch.geminiApiKey === 'string') {
+      next.geminiApiKey = patch.geminiApiKey.trim();
+    }
+    if (typeof patch.geminiModel === 'string' && patch.geminiModel.trim()) {
+      next.geminiModel = patch.geminiModel.trim();
+    }
+    if (typeof patch.botEnabled === 'boolean') {
+      next.botEnabled = patch.botEnabled;
+    }
+    if (Array.isArray(patch.enabledRoomIds)) {
+      next.enabledRoomIds = Array.from(
+        new Set(patch.enabledRoomIds.filter((id) => typeof id === 'string' && id.trim())),
+      );
+    }
+    if (typeof patch.replyToAllMessages === 'boolean') {
+      next.replyToAllMessages = patch.replyToAllMessages;
+    }
+    if (typeof patch.triggerOnMention === 'boolean') {
+      next.triggerOnMention = patch.triggerOnMention;
+    }
+    if (Array.isArray(patch.triggerKeywords)) {
+      next.triggerKeywords = Array.from(
+        new Set(
+          patch.triggerKeywords
+            .map((k) => (typeof k === 'string' ? k.trim() : ''))
+            .filter(Boolean),
+        ),
+      );
+    }
+    if (typeof patch.replyMentionAuthor === 'boolean') {
+      next.replyMentionAuthor = patch.replyMentionAuthor;
+    }
+    if (typeof patch.systemPrompt === 'string') {
+      next.systemPrompt = patch.systemPrompt;
+    }
+    if (typeof patch.contextWindowSize === 'number' && Number.isFinite(patch.contextWindowSize)) {
+      next.contextWindowSize = Math.max(1, Math.min(40, Math.round(patch.contextWindowSize)));
+    }
+    if (typeof patch.cooldownSeconds === 'number' && Number.isFinite(patch.cooldownSeconds)) {
+      next.cooldownSeconds = Math.max(0, Math.min(300, Math.round(patch.cooldownSeconds)));
+    }
+    if (typeof patch.maxReplyLength === 'number' && Number.isFinite(patch.maxReplyLength)) {
+      next.maxReplyLength = Math.max(100, Math.min(4000, Math.round(patch.maxReplyLength)));
+    }
+    if (typeof patch.temperature === 'number' && Number.isFinite(patch.temperature)) {
+      next.temperature = Math.max(0, Math.min(2, patch.temperature));
+    }
+
+    this.config = next;
+    this.saveConfig();
+    return this.get();
+  }
+
+  private maskSecret(value: string): string {
+    const trimmed = value.trim();
+    if (!trimmed) return '';
+    if (trimmed.length <= 10) return '••••••••';
+    return `${trimmed.slice(0, 6)}••••••${trimmed.slice(-4)}`;
+  }
+}

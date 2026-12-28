@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.local
+.env.*.local
+backend/dist/
+backend/data/
+**/data/config.json
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+*.log
+.DS_Store

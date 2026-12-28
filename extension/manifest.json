@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "BoneAI — Simap 1-Click Sync",
+  "version": "1.0.1",
+  "description": "Đồng bộ phiên đăng nhập Simap (mmlabs.online) sang BoneAI Dashboard chỉ với 1 click.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": ["scripting", "tabs"],
+  "host_permissions": [
+    "https://simap.mmlabs.online/*",
+    "http://localhost:4000/*"
+  ],
+  "action": {
+    "default_title": "Đồng bộ Simap sang BoneAI",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  }
+}
