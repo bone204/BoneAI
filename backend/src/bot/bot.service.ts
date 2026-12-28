@@ -693,14 +693,24 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     );
 
     try {
-      // Load recent conversation context
+      // Load tightly scoped conversation context: only messages within last 3 minutes
+      // from the same user or the bot so unrelated room chatter never bleeds into replies.
       const historyResp = await this.simapService.getRoomChat(watcher.roomId, {
-        limit: Math.max(cfg.contextWindowSize, 5),
+        limit: Math.max(cfg.contextWindowSize, 6),
       });
 
+      const threeMinAgo = Date.now() - 3 * 60 * 1000;
       const history = (historyResp.messages || [])
-        .filter((m) => !m.deleted && Boolean(m.body?.trim()) && m.id !== msg.id)
-        .slice(-cfg.contextWindowSize)
+        .filter(
+          (m) =>
+            !m.deleted &&
+            Boolean(m.body?.trim()) &&
+            m.id !== msg.id &&
+            new Date(m.createdAt).getTime() >= threeMinAgo &&
+            (m.author.memberId === msg.author.memberId ||
+              (Boolean(selfMemberId) && m.author.memberId === selfMemberId)),
+        )
+        .slice(-Math.min(cfg.contextWindowSize, 6))
         .map((m) => ({
           authorName: m.author.displayName,
           body: m.body,
@@ -725,6 +735,13 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         }
       }
 
+      const willPrefixMention = Boolean(
+        !isSelfTestCommand &&
+          cfg.replyMentionAuthor &&
+          msg.author.memberId &&
+          msg.author.displayName,
+      );
+
       const replyRaw = await this.geminiService.generateReply({
         apiKey: cfg.geminiApiKey,
         model: cfg.geminiModel,
@@ -735,6 +752,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         triggerAuthor: msg.author.displayName,
         triggerBody: effectiveBody || '[Người dùng vừa gửi một hình ảnh]',
         triggerImage,
+        willPrefixMention,
         temperature: cfg.temperature,
         maxReplyLength: cfg.maxReplyLength,
       });
@@ -742,14 +760,17 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       let finalBody = replyRaw;
       let mentions: SimapPostMention[] = [];
 
-      if (
-        !isSelfTestCommand &&
-        cfg.replyMentionAuthor &&
-        msg.author.memberId &&
-        msg.author.displayName
-      ) {
+      if (willPrefixMention) {
         const prefix = `@${msg.author.displayName}`;
-        finalBody = `${prefix} ${replyRaw}`;
+        // Strip accidental duplicate greeting/name at the start if model still echoes it
+        const escapedName = msg.author.displayName.replace(
+          /[.*+?^${}()|[\]\\]/g,
+          '\\$&',
+        );
+        const cleanedReply = replyRaw
+          .replace(new RegExp(`^@?${escapedName}[,!:;\\s-]+`, 'i'), '')
+          .trim();
+        finalBody = `${prefix} ${cleanedReply || replyRaw}`;
         // Simap uses Unicode code-point offsets ([...str].length)
         mentions = [
           {

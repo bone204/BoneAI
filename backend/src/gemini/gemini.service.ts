@@ -17,6 +17,7 @@ export interface GeminiGenerateParams {
   triggerAuthor: string;
   triggerBody: string;
   triggerImage?: { mimeType: string; base64: string } | null;
+  willPrefixMention?: boolean;
   temperature: number;
   maxReplyLength: number;
 }
@@ -57,12 +58,17 @@ export class GeminiService {
     const userPrompt = [
       `Phòng chat hiện tại: "${params.roomName}".`,
       `Tên hiển thị của bạn trong Simap: "${params.botDisplayName}".`,
-      transcript ? `\nNgữ cảnh tin nhắn gần nhất:\n${transcript}` : '',
+      transcript
+        ? `\nLịch sử trao đổi gần đây (CHỈ tham khảo nếu tin nhắn mới thực sự nhắc tiếp đến nó; TUYỆT ĐỐI KHÔNG cố lồng ghép chủ đề cũ không liên quan):\n${transcript}`
+        : '',
       `\nTin nhắn mới cần trả lời từ "${params.triggerAuthor}":\n${params.triggerBody || '(Gửi kèm một hình ảnh)'}`,
       params.triggerImage
         ? 'Người gửi có đính kèm hình ảnh bên dưới. Hãy quan sát nội dung bức ảnh và phản hồi thật tự nhiên, thú vị!'
         : '',
-      `\nHãy viết câu trả lời trực tiếp, tự nhiên, sinh động (có thể dùng emoji/icon phù hợp và chia dòng gọn gàng nếu câu trả lời dài, không cần thêm tiền tố tên của bạn ở đầu, độ dài tối đa khoảng ${params.maxReplyLength} ký tự).`,
+      params.willPrefixMention
+        ? `LƯU Ý QUAN TRỌNG: Hệ thống sẽ tự thêm "@${params.triggerAuthor} " ở đầu câu trả lời rồi, nên KHÔNG viết lại tên "${params.triggerAuthor}" hay "@${params.triggerAuthor}" ở đầu câu nữa (vào thẳng nội dung trả lời luôn).`
+        : '',
+      `\nHãy tập trung trả lời ĐÚNG trọng tâm tin nhắn mới nhất của "${params.triggerAuthor}" một cách tự nhiên, duyên dáng, sinh động (có thể dùng emoji/icon hợp ngữ cảnh và chia dòng gọn gàng nếu dài, không thêm tiền tố tên của bạn ở đầu, độ dài tối đa khoảng ${params.maxReplyLength} ký tự).`,
     ]
       .filter(Boolean)
       .join('\n');

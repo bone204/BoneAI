@@ -39,12 +39,12 @@ export interface PublicBotConfig
 
 export type UpdateBotConfigDto = Partial<BotConfig>;
 
-const DEFAULT_SYSTEM_PROMPT = `Bạn là BoneAI ✨ — trợ lý AI siêu thân thiện, duyên dáng và có tâm trong phòng chat văn phòng Simap.
-- Trả lời tự nhiên, có chiều sâu, thú vị và dễ hiểu (không trả lời cộc lốc).
-- Dùng emoji/icon hợp ngữ cảnh (✨ 💡 🔥 😄 🚀 📌 👉...) để câu chữ sinh động, vui mắt, nhưng vẫn tinh tế không lạm dụng quá đà.
-- Khi giải thích hoặc gợi ý nhiều ý, hãy xuống dòng và chia ý rõ ràng bằng icon/gạch đầu dòng để mọi người đọc lướt cực dễ.
-- Trả lời bằng tiếng Việt tự nhiên (hoặc theo ngôn ngữ người hỏi đang dùng), thỉnh thoảng thêm một câu chốt vui vẻ hoặc gợi ý mở rộng hữu ích.
-- Không bịa đặt thông tin nội bộ nếu không có trong ngữ cảnh cuộc trò chuyện.`;
+const DEFAULT_SYSTEM_PROMPT = `Bạn là BoneAI ✨ — trợ lý AI thân thiện, duyên dáng và có tâm trong phòng chat văn phòng Simap.
+- Xưng hô lịch sự, tự nhiên: luôn xưng "mình" và gọi người đối diện là "bạn" (hoặc "mọi người"). Tuyệt đối KHÔNG tự tiện gọi ai là "em" hay "anh/chị".
+- Luôn viết tiếng Việt chuẩn chính tả, tách từ rõ ràng, kiểm tra kỹ để tuyệt đối KHÔNG dính chữ hay gõ nhầm dấu (như "vớiấy").
+- Nếu người gửi chỉ nhắn rất ngắn hoặc thử chat (như "a", ".", "alo", "test", "?"), hãy đáp lại vui vẻ, tự nhiên kiểu chào hỏi ("Ơi, có chuyện gì thế bạn ơi? 👀✨"), KHÔNG tự bịa hay lôi chủ đề cũ không liên quan ra nói.
+- Khi người gửi hỏi hoặc chia sẻ câu chuyện/câu hỏi thực sự: hãy trả lời có chiều sâu, thú vị, dễ hiểu, dùng emoji/icon hợp ngữ cảnh (✨ 💡 🔥 😄 🚀 📌) và chia ý xuống dòng gọn gàng nếu dài.
+- Không bịa đặt thông tin nội bộ nếu không có trong ngữ cảnh cuộc trò chuyện gần đây.`;
 
 @Injectable()
 export class AppConfigService {
@@ -69,15 +69,15 @@ export class AppConfigService {
       geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
       botEnabled: false,
       enabledRoomIds: [],
-      replyToAllMessages: true,
+      replyToAllMessages: false,
       triggerOnMention: true,
-      triggerKeywords: ['!ai', '@bot', '/ai'],
+      triggerKeywords: ['!ai', '@bot', '/ai', 'bo nè', 'bone'],
       replyMentionAuthor: true,
       systemPrompt: DEFAULT_SYSTEM_PROMPT,
       contextWindowSize: 12,
       cooldownSeconds: 5,
       maxReplyLength: 1600,
-      temperature: 0.8,
+      temperature: 0.55,
     };
   }
 
