@@ -78,3 +78,30 @@ export interface SimapTokenStatus {
   email: string | null;
   canAutoRefresh: boolean;
 }
+
+export interface SimapNotification {
+  id: string;
+  kind: string;
+  createdAt: string;
+  readAt: string | null;
+  entity: {
+    type: string;
+    id: string;
+  };
+  payload: {
+    sender?: string;
+    senderMemberId?: string;
+    fromMemberId?: string;
+    actorId?: string;
+    amount?: number;
+    excerpt?: string;
+    room?: string;
+    roomId?: string;
+    [key: string]: unknown;
+  };
+}
+
+export interface SimapNotificationsResponse {
+  items: SimapNotification[];
+  nextCursor: string | null;
+}

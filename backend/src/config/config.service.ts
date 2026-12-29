@@ -17,12 +17,27 @@ export interface BotConfig {
   triggerOnMention: boolean;
   triggerKeywords: string[];
   replyMentionAuthor: boolean;
+  autoThankCookies: boolean;
+  cookieThankTemplate: string;
   botReplyPrefix: string;
   systemPrompt: string;
   contextWindowSize: number;
   cooldownSeconds: number;
   maxReplyLength: number;
   temperature: number;
+  rpsEnabled: boolean;
+  rpsRoomId: string;
+  rpsStake: number;
+  rpsMaxAcceptStake: number;
+  rpsIntervalMinutes: number;
+  rpsMode: 'join_or_open' | 'join_only' | 'open_only';
+  rpsStrategy:
+    | 'psychology'
+    | 'win_stay_lose_shift'
+    | 'counter_last'
+    | 'copy_last'
+    | 'random';
+  rpsStopBelowBalance: number;
 }
 
 export interface PublicBotConfig
@@ -74,12 +89,23 @@ export class AppConfigService {
       triggerOnMention: true,
       triggerKeywords: [],
       replyMentionAuthor: true,
+      autoThankCookies: true,
+      cookieThankTemplate:
+        'Nom nom! Thank you for the {amount} sweet {unit}! 🍪💕 May your day be just as sweet! ✨',
       botReplyPrefix: '🤖 [BOT của Bò Né]',
       systemPrompt: DEFAULT_SYSTEM_PROMPT,
       contextWindowSize: 0,
       cooldownSeconds: 5,
       maxReplyLength: 1600,
       temperature: 0.55,
+      rpsEnabled: false,
+      rpsRoomId: '',
+      rpsStake: 1,
+      rpsMaxAcceptStake: 10,
+      rpsIntervalMinutes: 3,
+      rpsMode: 'join_or_open',
+      rpsStrategy: 'psychology',
+      rpsStopBelowBalance: 0,
     };
   }
 
@@ -197,6 +223,12 @@ export class AppConfigService {
     if (typeof patch.replyMentionAuthor === 'boolean') {
       next.replyMentionAuthor = patch.replyMentionAuthor;
     }
+    if (typeof patch.autoThankCookies === 'boolean') {
+      next.autoThankCookies = patch.autoThankCookies;
+    }
+    if (typeof patch.cookieThankTemplate === 'string' && patch.cookieThankTemplate.trim()) {
+      next.cookieThankTemplate = patch.cookieThankTemplate.trim();
+    }
     if (typeof patch.botReplyPrefix === 'string') {
       next.botReplyPrefix = patch.botReplyPrefix.trim();
     }
@@ -214,6 +246,58 @@ export class AppConfigService {
     }
     if (typeof patch.temperature === 'number' && Number.isFinite(patch.temperature)) {
       next.temperature = Math.max(0, Math.min(2, patch.temperature));
+    }
+    if (typeof patch.rpsEnabled === 'boolean') {
+      next.rpsEnabled = patch.rpsEnabled;
+    }
+    if (typeof patch.rpsRoomId === 'string') {
+      next.rpsRoomId = patch.rpsRoomId.trim();
+    }
+    if (typeof patch.rpsStake === 'number' && Number.isFinite(patch.rpsStake)) {
+      next.rpsStake = Math.max(1, Math.min(10000, Math.round(patch.rpsStake)));
+    }
+    if (
+      typeof patch.rpsMaxAcceptStake === 'number' &&
+      Number.isFinite(patch.rpsMaxAcceptStake)
+    ) {
+      next.rpsMaxAcceptStake = Math.max(
+        1,
+        Math.min(10000, Math.round(patch.rpsMaxAcceptStake)),
+      );
+    }
+    if (
+      typeof patch.rpsIntervalMinutes === 'number' &&
+      Number.isFinite(patch.rpsIntervalMinutes)
+    ) {
+      next.rpsIntervalMinutes = Math.max(
+        1,
+        Math.min(180, Math.round(patch.rpsIntervalMinutes)),
+      );
+    }
+    if (
+      patch.rpsMode === 'join_or_open' ||
+      patch.rpsMode === 'join_only' ||
+      patch.rpsMode === 'open_only'
+    ) {
+      next.rpsMode = patch.rpsMode;
+    }
+    if (
+      patch.rpsStrategy === 'psychology' ||
+      patch.rpsStrategy === 'win_stay_lose_shift' ||
+      patch.rpsStrategy === 'counter_last' ||
+      patch.rpsStrategy === 'copy_last' ||
+      patch.rpsStrategy === 'random'
+    ) {
+      next.rpsStrategy = patch.rpsStrategy;
+    }
+    if (
+      typeof patch.rpsStopBelowBalance === 'number' &&
+      Number.isFinite(patch.rpsStopBelowBalance)
+    ) {
+      next.rpsStopBelowBalance = Math.max(
+        0,
+        Math.min(1000000, Math.round(patch.rpsStopBelowBalance)),
+      );
     }
 
     this.config = next;

@@ -16,6 +16,8 @@ import {
 import type { Response } from 'express';
 import { map, Observable } from 'rxjs';
 import { AppConfigService, UpdateBotConfigDto } from '../config/config.service';
+import { BattleService } from '../battle/battle.service';
+import { GeminiService } from '../gemini/gemini.service';
 import { BotService } from './bot.service';
 
 @Controller('api/bot')
@@ -23,6 +25,8 @@ export class BotController {
   constructor(
     private readonly botService: BotService,
     private readonly configService: AppConfigService,
+    private readonly battleService: BattleService,
+    private readonly geminiService: GeminiService,
   ) {}
 
   @Get('status')
@@ -122,6 +126,23 @@ export class BotController {
     return this.botService.testGeminiConnection();
   }
 
+  @Get('gemini/usage')
+  getGeminiUsage() {
+    return this.geminiService.getUsageStats();
+  }
+
+  @Put('gemini/usage/limits')
+  updateGeminiUsageLimits(
+    @Body() body: { dailyTokenLimit?: number; totalTokenLimit?: number },
+  ) {
+    return this.geminiService.updateUsageLimits(body || {});
+  }
+
+  @Post('gemini/usage/reset')
+  resetGeminiUsage(@Body() body: { scope?: 'today' | 'all' }) {
+    return this.geminiService.resetUsage(body?.scope === 'all' ? 'all' : 'today');
+  }
+
   @Post('playground')
   runPlayground(
     @Body() body: { prompt?: string; roomId?: string; authorName?: string },
@@ -155,5 +176,36 @@ export class BotController {
         data: event.payload as object,
       })),
     );
+  }
+
+  // --- Pet Battles (RPS Solo Cookie) Endpoints ---
+
+  @Get('rps/status')
+  getRpsStatus(@Query('refresh') refresh?: string) {
+    if (refresh === '1' || refresh === 'true') {
+      return this.battleService.refreshState();
+    }
+    return this.battleService.getStatus();
+  }
+
+  @Get('rps/arenas')
+  getRpsArenas() {
+    return this.battleService.detectArenaRooms();
+  }
+
+  @Post('rps/trigger-now')
+  triggerRpsNow() {
+    return this.battleService.triggerMatchNow();
+  }
+
+  @Post('rps/cancel')
+  cancelRpsBattle() {
+    return this.battleService.cancelOpenBattle();
+  }
+
+  @Delete('rps/logs')
+  clearRpsLogs() {
+    this.battleService.clearLogs();
+    return { ok: true };
   }
 }

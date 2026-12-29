@@ -5,6 +5,7 @@ import {
   Activity,
   AlertCircle,
   AlertTriangle,
+  BarChart3,
   Bot,
   CheckCircle2,
   DoorOpen,
@@ -18,6 +19,7 @@ import {
   Send,
   Sliders,
   Sparkles,
+  Swords,
   Trash2,
   Wifi,
   WifiOff,
@@ -31,8 +33,10 @@ import {
   SimapRoom,
 } from '@/lib/api';
 import SimapConnectBox from './SimapConnectBox';
+import RpsBattleTab from './RpsBattleTab';
+import TokenUsageTab from './TokenUsageTab';
 
-type ToolTab = 'rooms' | 'rules' | 'ai';
+type ToolTab = 'rooms' | 'rules' | 'rps' | 'tokens' | 'ai';
 
 interface Props {
   config: PublicBotConfig;
@@ -123,6 +127,13 @@ export default function LeftToolsSidebar({
   );
   const [triggerOnMention, setTriggerOnMention] = useState(config.triggerOnMention);
   const [replyMentionAuthor, setReplyMentionAuthor] = useState(config.replyMentionAuthor);
+  const [autoThankCookies, setAutoThankCookies] = useState(
+    config.autoThankCookies ?? true,
+  );
+  const [cookieThankTemplate, setCookieThankTemplate] = useState(
+    config.cookieThankTemplate ??
+      'Nom nom! Thank you for the {amount} sweet {unit}! 🍪💕 May your day be just as sweet! ✨',
+  );
   const [botReplyPrefix, setBotReplyPrefix] = useState(
     config.botReplyPrefix ?? '🤖 [BOT của Bò Né]',
   );
@@ -201,6 +212,8 @@ export default function LeftToolsSidebar({
         replyToAllMessages,
         triggerOnMention,
         replyMentionAuthor,
+        autoThankCookies,
+        cookieThankTemplate,
         botReplyPrefix,
         triggerKeywords: keywords,
         systemPrompt,
@@ -280,12 +293,14 @@ export default function LeftToolsSidebar({
       {/* 2. All Other Tools Grouped Inside Left Panel */}
       <div className="flex flex-1 flex-col rounded-2xl border border-zinc-800 bg-zinc-900/70 shadow-xl overflow-hidden">
         {/* Compact Tool Tabs */}
-        <div className="grid grid-cols-3 border-b border-zinc-800 bg-zinc-950/60 p-1.5 gap-1">
+        <div className="grid grid-cols-5 border-b border-zinc-800 bg-zinc-950/60 p-1.5 gap-1">
           {(
             [
-              { key: 'rooms', label: 'Phòng & AI', icon: DoorOpen },
-              { key: 'rules', label: 'Luật & Prompt', icon: Sliders },
-              { key: 'ai', label: 'Gemini & Log', icon: Sparkles },
+              { key: 'rooms', label: 'Phòng', icon: DoorOpen },
+              { key: 'rules', label: 'Luật', icon: Sliders },
+              { key: 'rps', label: 'RPS', icon: Swords },
+              { key: 'tokens', label: 'Token', icon: BarChart3 },
+              { key: 'ai', label: 'AI/Log', icon: Sparkles },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -295,14 +310,14 @@ export default function LeftToolsSidebar({
                 key={item.key}
                 type="button"
                 onClick={() => setToolTab(item.key)}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition ${
+                className={`inline-flex items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-semibold transition ${
                   active
                     ? 'bg-zinc-100 text-zinc-950 shadow-sm'
                     : 'text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-200'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{item.label}</span>
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{item.label}</span>
               </button>
             );
           })}
@@ -503,6 +518,37 @@ export default function LeftToolsSidebar({
                   />
                 </label>
 
+                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2.5">
+                  <div>
+                    <p className="text-xs font-medium text-amber-200">
+                      🍪 Tự cảm ơn khi được tặng bánh quy
+                    </p>
+                    <p className="text-[10px] text-amber-200/70">
+                      Tự tag tên người tặng kèm mẫu câu cố định cực nhanh
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={autoThankCookies}
+                    onChange={(e) => setAutoThankCookies(e.target.checked)}
+                    className="h-4 w-4 accent-amber-400"
+                  />
+                </label>
+
+                {autoThankCookies && (
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-amber-200/90">
+                      Mẫu câu cảm ơn bánh quy (<code>{'{amount}'}</code>, <code>{'{unit}'}</code>)
+                    </label>
+                    <input
+                      type="text"
+                      value={cookieThankTemplate}
+                      onChange={(e) => setCookieThankTemplate(e.target.value)}
+                      className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+                )}
+
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-zinc-300">
                     Nhãn đầu tin nhắn bot (để trống nếu không gắn)
@@ -694,7 +740,19 @@ export default function LeftToolsSidebar({
             </div>
           )}
 
-          {/* TAB 3: GEMINI CONFIG, PLAYGROUND & REALTIME LOG */}
+          {/* TAB 3: ROCK-PAPER-SCISSORS SOLO COOKIE */}
+          {toolTab === 'rps' && (
+            <RpsBattleTab
+              config={config}
+              simapConnected={Boolean(status?.simapConnected)}
+              onUpdated={onUpdated}
+            />
+          )}
+
+          {/* TAB 4: AI API TOKEN USAGE & QUOTA */}
+          {toolTab === 'tokens' && <TokenUsageTab />}
+
+          {/* TAB 5: GEMINI CONFIG, PLAYGROUND & REALTIME LOG */}
           {toolTab === 'ai' && (
             <div className="space-y-4">
               {/* Gemini API Settings */}

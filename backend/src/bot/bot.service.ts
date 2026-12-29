@@ -7,11 +7,13 @@ import {
 import { Observable, Subject } from 'rxjs';
 import * as crypto from 'node:crypto';
 import { AppConfigService, UpdateBotConfigDto } from '../config/config.service';
+import { BattleService } from '../battle/battle.service';
 import { GeminiService } from '../gemini/gemini.service';
 import { SimapService } from '../simap/simap.service';
 import {
   SimapChatMessage,
   SimapMeResponse,
+  SimapNotification,
   SimapPostMention,
   SimapRoom,
 } from '../simap/simap.types';
@@ -48,10 +50,19 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
   private readonly startedAt = new Date().toISOString();
   private readonly watchers = new Map<string, RoomWatcher>();
   private readonly roomNames = new Map<string, string>();
+  private readonly roomsCache = new Map<string, SimapRoom>();
   private readonly processedMessageIds = new Set<string>();
+  private readonly processedNotificationIds = new Set<string>();
   private readonly roomCooldowns = new Map<string, number>();
   private readonly activities: BotActivityEntry[] = [];
   private readonly events$ = new Subject<DashboardStreamEvent>();
+
+  private userAbort: AbortController | null = null;
+  private userReconnectTimer: NodeJS.Timeout | null = null;
+  private userFallbackTimer: NodeJS.Timeout | null = null;
+  private userBackoffAttempt = 0;
+  private userCheckingNotifications = false;
+  private notificationsSeeded = false;
 
   private simapMe: SimapMeResponse | null = null;
   private messagesSeen = 0;
@@ -63,6 +74,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     private readonly configService: AppConfigService,
     private readonly simapService: SimapService,
     private readonly geminiService: GeminiService,
+    private readonly battleService: BattleService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -85,6 +97,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       this.pingTimer = null;
     }
     this.stopAllWatchers();
+    this.stopUserEventWatcher();
   }
 
   getStream(): Observable<DashboardStreamEvent> {
@@ -149,6 +162,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
   }> {
     this.configService.update(patch);
     await this.syncWatchers();
+    this.battleService.onConfigUpdated();
     this.emitStatus();
     return {
       config: this.configService.getPublic(),
@@ -181,6 +195,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       this.simapMe = me;
       for (const room of rooms) {
         this.roomNames.set(room.id, room.name || room.code || room.id);
+        this.roomsCache.set(room.id, room);
       }
       this.addActivity(
         'info',
@@ -234,6 +249,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     const rooms = await this.simapService.listRooms();
     for (const room of rooms) {
       this.roomNames.set(room.id, room.name || room.code || room.id);
+      this.roomsCache.set(room.id, room);
     }
     return rooms;
   }
@@ -371,6 +387,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       history,
       triggerAuthor: params.authorName?.trim() || 'Đồng nghiệp',
       triggerBody: params.prompt.trim(),
+      source: 'playground',
       temperature: cfg.temperature,
       maxReplyLength: cfg.maxReplyLength,
     });
@@ -387,6 +404,9 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
 
     if (!cfg.botEnabled || cfg.enabledRoomIds.length === 0) {
       this.stopAllWatchers();
+      if (!cfg.botEnabled || !cfg.autoThankCookies) {
+        this.stopUserEventWatcher();
+      }
       this.emitStatus();
       return;
     }
@@ -408,11 +428,12 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     }
 
     // Refresh room names once if needed
-    if (this.roomNames.size === 0) {
+    if (this.roomsCache.size === 0) {
       try {
         const rooms = await this.simapService.listRooms();
         for (const r of rooms) {
           this.roomNames.set(r.id, r.name || r.code || r.id);
+          this.roomsCache.set(r.id, r);
         }
       } catch {
         // Non-fatal
@@ -433,6 +454,13 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       if (!this.watchers.has(roomId)) {
         await this.startWatcher(roomId);
       }
+    }
+
+    // Start/stop user notification watcher for cookie gifts
+    if (cfg.botEnabled && cfg.autoThankCookies) {
+      await this.startUserEventWatcher();
+    } else {
+      this.stopUserEventWatcher();
     }
 
     this.emitStatus();
@@ -534,6 +562,8 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
             watcher.lastEventAt = new Date().toISOString();
             if (kind === 'chat') {
               void this.pullNewMessages(watcher);
+            } else if (kind === 'battle') {
+              this.battleService.onBattleSignal();
             }
           },
           onError: (err) => {
@@ -777,6 +807,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         triggerBody: cleanedTriggerBody || '[Người dùng vừa gửi một hình ảnh]',
         triggerImage,
         willPrefixMention,
+        source: 'bot_reply',
         temperature: cfg.temperature,
         maxReplyLength: cfg.maxReplyLength,
       });
@@ -897,6 +928,303 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       const first = this.processedMessageIds.values().next().value;
       if (first) this.processedMessageIds.delete(first);
     }
+  }
+
+  private rememberNotificationId(id: string): void {
+    this.processedNotificationIds.add(id);
+    if (this.processedNotificationIds.size > 600) {
+      const first = this.processedNotificationIds.values().next().value;
+      if (first) this.processedNotificationIds.delete(first);
+    }
+  }
+
+  private async startUserEventWatcher(): Promise<void> {
+    if (this.userAbort && !this.userAbort.signal.aborted) {
+      return;
+    }
+
+    this.userAbort = new AbortController();
+    this.userBackoffAttempt = 0;
+
+    // Seed existing notifications so we never thank old historical cookies
+    if (!this.notificationsSeeded) {
+      try {
+        const existing = await this.simapService.listNotifications();
+        for (const item of existing.items || []) {
+          if (item?.id) this.rememberNotificationId(item.id);
+        }
+        this.notificationsSeeded = true;
+      } catch (err) {
+        this.logger.warn(`Failed to seed notifications: ${this.errMsg(err)}`);
+      }
+    }
+
+    // Fallback poll every 20s in case /api/me/events temporarily drops
+    this.userFallbackTimer = setInterval(() => {
+      if (this.userAbort && !this.userAbort.signal.aborted) {
+        void this.checkCookieNotifications();
+      }
+    }, 20_000);
+
+    this.connectUserSse();
+  }
+
+  private stopUserEventWatcher(): void {
+    if (this.userAbort) {
+      this.userAbort.abort();
+      this.userAbort = null;
+    }
+    if (this.userReconnectTimer) {
+      clearTimeout(this.userReconnectTimer);
+      this.userReconnectTimer = null;
+    }
+    if (this.userFallbackTimer) {
+      clearInterval(this.userFallbackTimer);
+      this.userFallbackTimer = null;
+    }
+  }
+
+  private connectUserSse(): void {
+    const parentAbort = this.userAbort;
+    if (!parentAbort || parentAbort.signal.aborted) return;
+
+    const streamAbort = new AbortController();
+    const onParentAbort = () => streamAbort.abort();
+    parentAbort.signal.addEventListener('abort', onParentAbort, { once: true });
+
+    void this.simapService
+      .subscribeUserEvents(
+        {
+          onReady: () => {
+            this.userBackoffAttempt = 0;
+            this.addActivity(
+              'info',
+              '🍪 Đã bật lắng nghe thông báo tặng bánh quy (/api/me/events)',
+            );
+          },
+          onSignal: () => {
+            void this.checkCookieNotifications();
+          },
+          onError: (err) => {
+            this.logger.warn(`User SSE error: ${err.message}`);
+          },
+        },
+        streamAbort.signal,
+      )
+      .catch((err) => {
+        if (!parentAbort.signal.aborted) {
+          this.logger.warn(`User SSE disconnected: ${this.errMsg(err)}`);
+        }
+      })
+      .finally(() => {
+        parentAbort.signal.removeEventListener('abort', onParentAbort);
+        if (this.userAbort === parentAbort && !parentAbort.signal.aborted) {
+          const delayMs = Math.min(
+            30_000,
+            2_000 * Math.pow(2, this.userBackoffAttempt),
+          );
+          this.userBackoffAttempt++;
+          this.userReconnectTimer = setTimeout(() => {
+            this.userReconnectTimer = null;
+            this.connectUserSse();
+          }, delayMs);
+        }
+      });
+  }
+
+  private async checkCookieNotifications(): Promise<void> {
+    if (this.userCheckingNotifications) return;
+    const cfg = this.configService.get();
+    if (!cfg.botEnabled || !cfg.autoThankCookies) return;
+
+    this.userCheckingNotifications = true;
+    try {
+      const res = await this.simapService.listNotifications();
+      const items = res.items || [];
+
+      if (!this.notificationsSeeded) {
+        for (const item of items) {
+          if (item?.id) this.rememberNotificationId(item.id);
+        }
+        this.notificationsSeeded = true;
+        return;
+      }
+
+      // Process oldest-first among newly arrived cookie gifts/kudos
+      const freshCookies = items
+        .filter(
+          (item) =>
+            item?.id &&
+            !this.processedNotificationIds.has(item.id) &&
+            (item.kind === 'gift_received' || item.kind === 'kudos_received'),
+        )
+        .reverse();
+
+      // Mark all seen notifications so non-cookie notifications aren't re-checked
+      for (const item of items) {
+        if (item?.id && !freshCookies.some((f) => f.id === item.id)) {
+          this.rememberNotificationId(item.id);
+        }
+      }
+
+      for (const notif of freshCookies) {
+        this.rememberNotificationId(notif.id);
+        await this.handleCookieGift(notif);
+      }
+    } catch (err) {
+      this.logger.warn(`checkCookieNotifications failed: ${this.errMsg(err)}`);
+    } finally {
+      this.userCheckingNotifications = false;
+    }
+  }
+
+  private async handleCookieGift(notif: SimapNotification): Promise<void> {
+    const cfg = this.configService.get();
+    if (!cfg.botEnabled || !cfg.autoThankCookies) return;
+
+    const senderName = (notif.payload?.sender || '').trim();
+    const amount =
+      typeof notif.payload?.amount === 'number' && notif.payload.amount > 0
+        ? notif.payload.amount
+        : 1;
+    const excerpt =
+      typeof notif.payload?.excerpt === 'string'
+        ? notif.payload.excerpt.trim()
+        : '';
+
+    const targetRoomId = this.resolveCookieThankRoomId(notif, cfg.enabledRoomIds);
+    if (!targetRoomId) {
+      this.addActivity(
+        'warning',
+        `Nhận được ${amount} bánh quy từ ${senderName || 'ai đó'} nhưng chưa có phòng nào để gửi lời cảm ơn.`,
+      );
+      return;
+    }
+
+    const roomName = this.roomNames.get(targetRoomId) || targetRoomId;
+
+    // Resolve sender memberId for native Simap @mention
+    let senderMemberId =
+      (typeof notif.payload?.senderMemberId === 'string' &&
+        notif.payload.senderMemberId) ||
+      (typeof notif.payload?.fromMemberId === 'string' &&
+        notif.payload.fromMemberId) ||
+      (typeof notif.payload?.actorId === 'string' && notif.payload.actorId) ||
+      '';
+
+    if (!senderMemberId && senderName) {
+      try {
+        const candidates = await this.simapService.searchMentionable(senderName);
+        const exact =
+          candidates.find(
+            (m) => m.displayName.toLowerCase() === senderName.toLowerCase(),
+          ) || candidates[0];
+        if (exact?.id) {
+          senderMemberId = exact.id;
+        }
+      } catch {
+        // Fallback to plain @senderName text
+      }
+    }
+
+    const unit = amount === 1 ? 'cookie' : 'cookies';
+    const template =
+      cfg.cookieThankTemplate?.trim() ||
+      'Nom nom! Thank you for the {amount} sweet {unit}! 🍪💕 May your day be just as sweet! ✨';
+    const thankText = template
+      .replace(/\{amount\}/g, String(amount))
+      .replace(/\{unit\}/g, unit);
+
+    const botPrefix = cfg.botReplyPrefix?.trim() || '';
+    const leadingBotTag = botPrefix ? `${botPrefix} ` : '';
+    let finalBody = `${leadingBotTag}${thankText}`;
+    let mentions: SimapPostMention[] = [];
+
+    if (senderName) {
+      const mentionTag = `@${senderName}`;
+      finalBody = `${leadingBotTag}${mentionTag} ${thankText}`;
+
+      if (senderMemberId) {
+        const start = [...leadingBotTag].length;
+        const end = start + [...mentionTag].length;
+        mentions = [{ memberId: senderMemberId, start, end }];
+      }
+    }
+
+    try {
+      const posted = await this.simapService.sendRoomMessage(
+        targetRoomId,
+        finalBody,
+        mentions,
+      );
+      if (posted.message?.id) {
+        this.rememberMessageId(posted.message.id);
+        const watcher = this.watchers.get(targetRoomId);
+        if (watcher) watcher.lastMessageId = posted.message.id;
+        this.events$.next({
+          type: 'chat',
+          payload: { roomId: targetRoomId, messages: [posted.message] },
+        });
+      }
+      this.repliesSent++;
+      this.addActivity(
+        'reply',
+        `🍪 Đã cảm ơn ${senderName || 'đồng nghiệp'} vì ${amount} bánh quy trong ${roomName}`,
+        {
+          roomId: targetRoomId,
+          roomName,
+          authorName: senderName || undefined,
+          triggerReason: `tặng ${amount} bánh quy`,
+          incomingText: excerpt
+            ? `Tặng ${amount} bánh quy: "${excerpt}"`
+            : `Tặng ${amount} bánh quy 🍪`,
+          replyText: finalBody,
+        },
+      );
+      this.emitStatus();
+    } catch (err) {
+      this.errorsCount++;
+      this.addActivity(
+        'error',
+        `Lỗi gửi lời cảm ơn bánh quy vào ${roomName}: ${this.errMsg(err)}`,
+        { roomId: targetRoomId, roomName },
+      );
+      this.emitStatus();
+    }
+  }
+
+  private resolveCookieThankRoomId(
+    notif: SimapNotification,
+    enabledRoomIds: string[],
+  ): string | null {
+    if (
+      typeof notif.payload?.roomId === 'string' &&
+      notif.payload.roomId.trim()
+    ) {
+      return notif.payload.roomId.trim();
+    }
+    if (notif.entity?.type === 'room' && notif.entity.id) {
+      return notif.entity.id;
+    }
+    if (typeof notif.payload?.room === 'string' && notif.payload.room.trim()) {
+      const needle = notif.payload.room.trim().toLowerCase();
+      for (const room of this.roomsCache.values()) {
+        if (
+          room.name?.toLowerCase() === needle ||
+          room.code?.toLowerCase() === needle
+        ) {
+          return room.id;
+        }
+      }
+    }
+    if (enabledRoomIds.length > 0) {
+      return enabledRoomIds[0];
+    }
+    for (const room of this.roomsCache.values()) {
+      if (room.lobby) return room.id;
+    }
+    const first = this.roomsCache.keys().next().value;
+    return first || null;
   }
 
   private addActivity(

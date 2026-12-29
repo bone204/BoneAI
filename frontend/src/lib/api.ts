@@ -13,12 +13,27 @@ export interface PublicBotConfig {
   triggerOnMention: boolean;
   triggerKeywords: string[];
   replyMentionAuthor: boolean;
+  autoThankCookies: boolean;
+  cookieThankTemplate: string;
   botReplyPrefix: string;
   systemPrompt: string;
   contextWindowSize: number;
   cooldownSeconds: number;
   maxReplyLength: number;
   temperature: number;
+  rpsEnabled: boolean;
+  rpsRoomId: string;
+  rpsStake: number;
+  rpsMaxAcceptStake: number;
+  rpsIntervalMinutes: number;
+  rpsMode: 'join_or_open' | 'join_only' | 'open_only';
+  rpsStrategy:
+    | 'psychology'
+    | 'win_stay_lose_shift'
+    | 'counter_last'
+    | 'copy_last'
+    | 'random';
+  rpsStopBelowBalance: number;
   hasSimapAccessToken: boolean;
   simapAccessTokenPreview: string;
   hasSimapDeviceCookie: boolean;
@@ -106,6 +121,104 @@ export interface BotActivityEntry {
   incomingText?: string;
   replyText?: string;
   message: string;
+}
+
+export type RpsMove = 'attack' | 'guard' | 'special';
+
+export interface RpsLogEntry {
+  id: string;
+  timestamp: string;
+  level: 'info' | 'move' | 'win' | 'lose' | 'draw' | 'warning' | 'error';
+  message: string;
+}
+
+export interface RpsBattleSummary {
+  id: string;
+  roomId: string;
+  status: 'open' | 'running' | 'ended';
+  you: 'challenger' | 'opponent' | 'spectator';
+  stake: number | null;
+  challenger: { memberId: string; name: string; hp: number };
+  opponent: { memberId: string; name: string; hp: number } | null;
+  round: { no: number; opensAt: string; deadlineAt: string } | null;
+  yourMove?: RpsMove | null;
+  opponentReady?: boolean;
+  past: Array<{
+    no: number;
+    moves: { challenger: RpsMove | null; opponent: RpsMove | null };
+  }>;
+}
+
+export interface OpponentInsight {
+  memberId: string;
+  name: string;
+  roundsSeen: number;
+  attackPct: number;
+  guardPct: number;
+  specialPct: number;
+  repeatPct: number;
+  ourRoundWins: number;
+  ourRoundLosses: number;
+}
+
+export interface RpsStatusSnapshot {
+  enabled: boolean;
+  inBattle: boolean;
+  serverEnabled: boolean | null;
+  balance: number | null;
+  maxStake: number | null;
+  dailyLeft: number | null;
+  pet: { key: string; name: string } | null;
+  activeBattle: RpsBattleSummary | null;
+  nextAutoCheckAt: string | null;
+  lastError: string | null;
+  stats: {
+    wins: number;
+    losses: number;
+    draws: number;
+    matchesPlayed: number;
+    netCookies: number;
+  };
+  opponentInsights: OpponentInsight[];
+  logs: RpsLogEntry[];
+}
+
+export interface RpsArenaRoom {
+  roomId: string;
+  roomName: string;
+  arena: boolean;
+  hasOpenBattle: boolean;
+  openStake: number | null;
+}
+
+export interface TokenCounters {
+  requests: number;
+  promptTokens: number;
+  outputTokens: number;
+  thoughtTokens: number;
+  totalTokens: number;
+  remainingTokens: number;
+  usedPercent: number;
+}
+
+export interface TokenCallRecord {
+  id: string;
+  timestamp: string;
+  model: string;
+  source: 'bot_reply' | 'playground' | 'test';
+  promptTokens: number;
+  outputTokens: number;
+  thoughtTokens: number;
+  totalTokens: number;
+}
+
+export interface GeminiUsageSnapshot {
+  dailyDate: string;
+  dailyTokenLimit: number;
+  totalTokenLimit: number;
+  today: TokenCounters;
+  allTime: TokenCounters;
+  recentCalls: TokenCallRecord[];
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -204,4 +317,29 @@ export const botApi = {
   getActivities: () => request<BotActivityEntry[]>('/api/bot/activities'),
   clearActivities: () =>
     request<{ ok: boolean }>('/api/bot/activities', { method: 'DELETE' }),
+  getRpsStatus: (refresh = false) =>
+    request<RpsStatusSnapshot>(
+      `/api/bot/rps/status${refresh ? '?refresh=1' : ''}`,
+    ),
+  getRpsArenas: () => request<RpsArenaRoom[]>('/api/bot/rps/arenas'),
+  triggerRpsNow: () =>
+    request<RpsStatusSnapshot>('/api/bot/rps/trigger-now', { method: 'POST' }),
+  cancelRpsBattle: () =>
+    request<RpsStatusSnapshot>('/api/bot/rps/cancel', { method: 'POST' }),
+  clearRpsLogs: () =>
+    request<{ ok: boolean }>('/api/bot/rps/logs', { method: 'DELETE' }),
+  getGeminiUsage: () => request<GeminiUsageSnapshot>('/api/bot/gemini/usage'),
+  updateGeminiUsageLimits: (patch: {
+    dailyTokenLimit?: number;
+    totalTokenLimit?: number;
+  }) =>
+    request<GeminiUsageSnapshot>('/api/bot/gemini/usage/limits', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+  resetGeminiUsage: (scope: 'today' | 'all' = 'today') =>
+    request<GeminiUsageSnapshot>('/api/bot/gemini/usage/reset', {
+      method: 'POST',
+      body: JSON.stringify({ scope }),
+    }),
 };

@@ -1,4 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
+import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 export interface GeminiConversationMessage {
   authorName: string;
@@ -6,6 +9,8 @@ export interface GeminiConversationMessage {
   isBot: boolean;
   createdAt?: string;
 }
+
+export type GeminiCallSource = 'bot_reply' | 'playground' | 'test';
 
 export interface GeminiGenerateParams {
   apiKey: string;
@@ -18,8 +23,46 @@ export interface GeminiGenerateParams {
   triggerBody: string;
   triggerImage?: { mimeType: string; base64: string } | null;
   willPrefixMention?: boolean;
+  source?: GeminiCallSource;
   temperature: number;
   maxReplyLength: number;
+}
+
+export interface TokenCounters {
+  requests: number;
+  promptTokens: number;
+  outputTokens: number;
+  thoughtTokens: number;
+  totalTokens: number;
+}
+
+export interface TokenCallRecord {
+  id: string;
+  timestamp: string;
+  model: string;
+  source: GeminiCallSource;
+  promptTokens: number;
+  outputTokens: number;
+  thoughtTokens: number;
+  totalTokens: number;
+}
+
+interface PersistedTokenUsage {
+  dailyDate: string;
+  dailyTokenLimit: number;
+  totalTokenLimit: number;
+  today: TokenCounters;
+  allTime: TokenCounters;
+  recentCalls: TokenCallRecord[];
+}
+
+export interface GeminiUsageSnapshot {
+  dailyDate: string;
+  dailyTokenLimit: number;
+  totalTokenLimit: number;
+  today: TokenCounters & { remainingTokens: number; usedPercent: number };
+  allTime: TokenCounters & { remainingTokens: number; usedPercent: number };
+  recentCalls: TokenCallRecord[];
 }
 
 interface GeminiApiResponse {
@@ -29,6 +72,12 @@ interface GeminiApiResponse {
     };
     finishReason?: string;
   }>;
+  usageMetadata?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    thoughtsTokenCount?: number;
+    totalTokenCount?: number;
+  };
   error?: {
     code?: number;
     message?: string;
@@ -36,11 +85,204 @@ interface GeminiApiResponse {
   };
 }
 
+function emptyCounters(): TokenCounters {
+  return {
+    requests: 0,
+    promptTokens: 0,
+    outputTokens: 0,
+    thoughtTokens: 0,
+    totalTokens: 0,
+  };
+}
+
+function localDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 @Injectable()
 export class GeminiService {
   private readonly logger = new Logger(GeminiService.name);
   private readonly baseUrl =
     'https://generativelanguage.googleapis.com/v1beta';
+  private readonly usagePath = path.resolve(
+    process.cwd(),
+    'data',
+    'token-usage.json',
+  );
+  private usage: PersistedTokenUsage;
+
+  constructor() {
+    this.usage = this.loadUsage();
+  }
+
+  private loadUsage(): PersistedTokenUsage {
+    const defaults: PersistedTokenUsage = {
+      dailyDate: localDateKey(),
+      dailyTokenLimit: 1_000_000,
+      totalTokenLimit: 10_000_000,
+      today: emptyCounters(),
+      allTime: emptyCounters(),
+      recentCalls: [],
+    };
+
+    try {
+      if (fs.existsSync(this.usagePath)) {
+        const raw = fs.readFileSync(this.usagePath, 'utf8');
+        const parsed = JSON.parse(raw) as Partial<PersistedTokenUsage>;
+        const merged: PersistedTokenUsage = {
+          ...defaults,
+          ...parsed,
+          today: { ...emptyCounters(), ...(parsed.today || {}) },
+          allTime: { ...emptyCounters(), ...(parsed.allTime || {}) },
+          recentCalls: Array.isArray(parsed.recentCalls)
+            ? parsed.recentCalls.slice(0, 40)
+            : [],
+        };
+        if (merged.dailyDate !== localDateKey()) {
+          merged.dailyDate = localDateKey();
+          merged.today = emptyCounters();
+        }
+        return merged;
+      }
+    } catch (err) {
+      this.logger.warn(`Failed to load token-usage.json: ${String(err)}`);
+    }
+    return defaults;
+  }
+
+  private saveUsage(): void {
+    try {
+      fs.mkdirSync(path.dirname(this.usagePath), { recursive: true });
+      fs.writeFileSync(
+        this.usagePath,
+        JSON.stringify(this.usage, null, 2),
+        'utf8',
+      );
+    } catch (err) {
+      this.logger.warn(`Failed to save token-usage.json: ${String(err)}`);
+    }
+  }
+
+  private ensureTodayCurrent(): void {
+    const todayKey = localDateKey();
+    if (this.usage.dailyDate !== todayKey) {
+      this.usage.dailyDate = todayKey;
+      this.usage.today = emptyCounters();
+      this.saveUsage();
+    }
+  }
+
+  private recordUsage(
+    model: string,
+    source: GeminiCallSource,
+    meta?: GeminiApiResponse['usageMetadata'],
+  ): void {
+    this.ensureTodayCurrent();
+    const promptTokens = Number(meta?.promptTokenCount) || 0;
+    const outputTokens = Number(meta?.candidatesTokenCount) || 0;
+    const thoughtTokens = Number(meta?.thoughtsTokenCount) || 0;
+    const totalTokens =
+      Number(meta?.totalTokenCount) ||
+      promptTokens + outputTokens + thoughtTokens;
+
+    for (const bucket of [this.usage.today, this.usage.allTime]) {
+      bucket.requests += 1;
+      bucket.promptTokens += promptTokens;
+      bucket.outputTokens += outputTokens;
+      bucket.thoughtTokens += thoughtTokens;
+      bucket.totalTokens += totalTokens;
+    }
+
+    this.usage.recentCalls.unshift({
+      id: crypto.randomUUID(),
+      timestamp: new Date().toISOString(),
+      model,
+      source,
+      promptTokens,
+      outputTokens,
+      thoughtTokens,
+      totalTokens,
+    });
+    if (this.usage.recentCalls.length > 40) {
+      this.usage.recentCalls.length = 40;
+    }
+
+    this.saveUsage();
+  }
+
+  getUsageStats(): GeminiUsageSnapshot {
+    this.ensureTodayCurrent();
+    const dailyLimit = Math.max(1, this.usage.dailyTokenLimit);
+    const totalLimit = Math.max(1, this.usage.totalTokenLimit);
+
+    return {
+      dailyDate: this.usage.dailyDate,
+      dailyTokenLimit: this.usage.dailyTokenLimit,
+      totalTokenLimit: this.usage.totalTokenLimit,
+      today: {
+        ...this.usage.today,
+        remainingTokens: Math.max(
+          0,
+          this.usage.dailyTokenLimit - this.usage.today.totalTokens,
+        ),
+        usedPercent: Math.min(
+          100,
+          Number(((this.usage.today.totalTokens / dailyLimit) * 100).toFixed(2)),
+        ),
+      },
+      allTime: {
+        ...this.usage.allTime,
+        remainingTokens: Math.max(
+          0,
+          this.usage.totalTokenLimit - this.usage.allTime.totalTokens,
+        ),
+        usedPercent: Math.min(
+          100,
+          Number(
+            ((this.usage.allTime.totalTokens / totalLimit) * 100).toFixed(2),
+          ),
+        ),
+      },
+      recentCalls: [...this.usage.recentCalls],
+    };
+  }
+
+  updateUsageLimits(patch: {
+    dailyTokenLimit?: number;
+    totalTokenLimit?: number;
+  }): GeminiUsageSnapshot {
+    if (
+      typeof patch.dailyTokenLimit === 'number' &&
+      Number.isFinite(patch.dailyTokenLimit) &&
+      patch.dailyTokenLimit >= 1000
+    ) {
+      this.usage.dailyTokenLimit = Math.round(patch.dailyTokenLimit);
+    }
+    if (
+      typeof patch.totalTokenLimit === 'number' &&
+      Number.isFinite(patch.totalTokenLimit) &&
+      patch.totalTokenLimit >= 1000
+    ) {
+      this.usage.totalTokenLimit = Math.round(patch.totalTokenLimit);
+    }
+    this.saveUsage();
+    return this.getUsageStats();
+  }
+
+  resetUsage(scope: 'today' | 'all' = 'today'): GeminiUsageSnapshot {
+    this.usage.dailyDate = localDateKey();
+    this.usage.today = emptyCounters();
+    if (scope === 'all') {
+      this.usage.allTime = emptyCounters();
+      this.usage.recentCalls = [];
+    }
+    this.saveUsage();
+    return this.getUsageStats();
+  }
 
   async generateReply(params: GeminiGenerateParams): Promise<string> {
     if (!params.apiKey.trim()) {
@@ -118,6 +360,8 @@ export class GeminiService {
       throw new Error(message);
     }
 
+    this.recordUsage(modelId, params.source || 'bot_reply', data.usageMetadata);
+
     const text =
       data.candidates?.[0]?.content?.parts
         ?.map((part) => part.text || '')
@@ -152,6 +396,7 @@ export class GeminiService {
         history: [],
         triggerAuthor: 'Admin',
         triggerBody: 'Chào bạn, xác nhận kết nối thành công nhé!',
+        source: 'test',
         temperature: 0.3,
         maxReplyLength: 200,
       });

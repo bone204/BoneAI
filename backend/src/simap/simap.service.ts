@@ -3,11 +3,18 @@ import { AppConfigService } from '../config/config.service';
 import {
   SimapChatListResponse,
   SimapMeResponse,
+  SimapNotificationsResponse,
   SimapPostMention,
   SimapPostMessageResponse,
   SimapRoom,
   SimapTokenStatus,
 } from './simap.types';
+import {
+  RpsMove,
+  SimapMyBattleResponse,
+  SimapRoomBattleResponse,
+  SimapSingleBattleResponse,
+} from '../battle/battle.types';
 
 interface DecodedJwtClaims {
   sub?: string;
@@ -251,10 +258,18 @@ export class SimapService {
     }
 
     if (!res.ok) {
-      const errObj = parsed as { error?: string; message?: string; code?: string } | null;
+      const errObj = parsed as {
+        error?: string | { code?: string; message?: string };
+        message?: string;
+        code?: string;
+      } | null;
+      const nestedErr =
+        errObj?.error && typeof errObj.error === 'object' ? errObj.error : null;
       const msg =
+        nestedErr?.message ||
+        nestedErr?.code ||
         errObj?.message ||
-        errObj?.error ||
+        (typeof errObj?.error === 'string' ? errObj.error : null) ||
         errObj?.code ||
         `Simap API lỗi HTTP ${res.status}`;
       throw new Error(`${msg} (${path})`);
@@ -360,6 +375,84 @@ export class SimapService {
     );
   }
 
+  async listNotifications(before?: string): Promise<SimapNotificationsResponse> {
+    const qs = before ? `?before=${encodeURIComponent(before)}` : '';
+    return this.apiRequest<SimapNotificationsResponse>(
+      `/api/me/notifications${qs}`,
+      { method: 'GET' },
+    );
+  }
+
+  // --- Pet Battles (Rock-Paper-Scissors) API ---
+
+  async getMyBattleState(): Promise<SimapMyBattleResponse> {
+    return this.apiRequest<SimapMyBattleResponse>('/api/pet-battles/me', {
+      method: 'GET',
+    });
+  }
+
+  async getRoomBattleState(roomId: string): Promise<SimapRoomBattleResponse> {
+    return this.apiRequest<SimapRoomBattleResponse>(
+      `/api/pet-battles?roomId=${encodeURIComponent(roomId)}`,
+      { method: 'GET' },
+    );
+  }
+
+  async getBattleById(battleId: string): Promise<SimapSingleBattleResponse> {
+    return this.apiRequest<SimapSingleBattleResponse>(
+      `/api/pet-battles/${encodeURIComponent(battleId)}`,
+      { method: 'GET' },
+    );
+  }
+
+  async openBattle(params: {
+    requestId: string;
+    roomId: string;
+    stake: number;
+  }): Promise<SimapSingleBattleResponse> {
+    return this.apiRequest<SimapSingleBattleResponse>('/api/pet-battles', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+  }
+
+  async acceptBattle(
+    battleId: string,
+    requestId: string,
+  ): Promise<SimapSingleBattleResponse> {
+    return this.apiRequest<SimapSingleBattleResponse>(
+      `/api/pet-battles/${encodeURIComponent(battleId)}/accept`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ requestId }),
+      },
+    );
+  }
+
+  async cancelBattle(battleId: string): Promise<SimapSingleBattleResponse> {
+    return this.apiRequest<SimapSingleBattleResponse>(
+      `/api/pet-battles/${encodeURIComponent(battleId)}/cancel`,
+      { method: 'POST' },
+    );
+  }
+
+  async submitBattleMove(
+    battleId: string,
+    round: number,
+    move: RpsMove,
+  ): Promise<SimapSingleBattleResponse> {
+    return this.apiRequest<SimapSingleBattleResponse>(
+      `/api/pet-battles/${encodeURIComponent(battleId)}/moves`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ round, move }),
+      },
+    );
+  }
+
   /**
    * Opens a Simap room SSE stream (`GET /api/rooms/{roomId}/events`)
    * using fetch() streaming with Bearer auth (matching Simap's exact client protocol).
@@ -369,9 +462,32 @@ export class SimapService {
     handlers: SimapSseHandlers,
     signal: AbortSignal,
   ): Promise<void> {
+    return this.subscribeSseStream(
+      `/api/rooms/${encodeURIComponent(roomId)}/events`,
+      handlers,
+      signal,
+    );
+  }
+
+  /**
+   * Opens the user-level SSE stream (`GET /api/me/events`) for realtime
+   * notifications (such as cookie gifts / kudos).
+   */
+  async subscribeUserEvents(
+    handlers: SimapSseHandlers,
+    signal: AbortSignal,
+  ): Promise<void> {
+    return this.subscribeSseStream('/api/me/events', handlers, signal);
+  }
+
+  private async subscribeSseStream(
+    path: string,
+    handlers: SimapSseHandlers,
+    signal: AbortSignal,
+  ): Promise<void> {
     const cfg = this.configService.get();
     const token = await this.getValidAccessToken();
-    const url = `${cfg.simapBaseUrl}/api/rooms/${encodeURIComponent(roomId)}/events`;
+    const url = `${cfg.simapBaseUrl}${path}`;
 
     const res = await fetch(url, {
       method: 'GET',
@@ -383,7 +499,7 @@ export class SimapService {
     });
 
     if (!res.ok || !res.body) {
-      throw new Error(`SSE room stream HTTP ${res.status}`);
+      throw new Error(`SSE stream ${path} HTTP ${res.status}`);
     }
 
     const reader = res.body.getReader();
