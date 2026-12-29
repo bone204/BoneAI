@@ -71,10 +71,10 @@ export class AppConfigService {
       enabledRoomIds: [],
       replyToAllMessages: false,
       triggerOnMention: true,
-      triggerKeywords: ['!ai', '@bot', '/ai', 'bo nè', 'bone'],
+      triggerKeywords: [],
       replyMentionAuthor: true,
       systemPrompt: DEFAULT_SYSTEM_PROMPT,
-      contextWindowSize: 12,
+      contextWindowSize: 0,
       cooldownSeconds: 5,
       maxReplyLength: 1600,
       temperature: 0.55,
@@ -199,7 +199,7 @@ export class AppConfigService {
       next.systemPrompt = patch.systemPrompt;
     }
     if (typeof patch.contextWindowSize === 'number' && Number.isFinite(patch.contextWindowSize)) {
-      next.contextWindowSize = Math.max(1, Math.min(40, Math.round(patch.contextWindowSize)));
+      next.contextWindowSize = Math.max(0, Math.min(40, Math.round(patch.contextWindowSize)));
     }
     if (typeof patch.cooldownSeconds === 'number' && Number.isFinite(patch.cooldownSeconds)) {
       next.cooldownSeconds = Math.max(0, Math.min(300, Math.round(patch.cooldownSeconds)));

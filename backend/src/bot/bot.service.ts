@@ -343,7 +343,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       createdAt?: string;
     }> = [];
 
-    if (roomId && this.simapService.getTokenStatus().valid) {
+    if (roomId && cfg.contextWindowSize > 0 && this.simapService.getTokenStatus().valid) {
       try {
         const chat = await this.simapService.getRoomChat(roomId, {
           limit: cfg.contextWindowSize,
@@ -693,30 +693,54 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     );
 
     try {
-      // Load tightly scoped conversation context: only messages within last 3 minutes
-      // from the same user or the bot so unrelated room chatter never bleeds into replies.
-      const historyResp = await this.simapService.getRoomChat(watcher.roomId, {
-        limit: Math.max(cfg.contextWindowSize, 6),
-      });
+      // Only fetch prior conversation history if contextWindowSize > 0.
+      // At 0 (default), the AI responds strictly to the single triggering message.
+      let history: Array<{
+        authorName: string;
+        body: string;
+        isBot: boolean;
+        createdAt?: string;
+      }> = [];
 
-      const threeMinAgo = Date.now() - 3 * 60 * 1000;
-      const history = (historyResp.messages || [])
-        .filter(
-          (m) =>
-            !m.deleted &&
-            Boolean(m.body?.trim()) &&
-            m.id !== msg.id &&
-            new Date(m.createdAt).getTime() >= threeMinAgo &&
-            (m.author.memberId === msg.author.memberId ||
-              (Boolean(selfMemberId) && m.author.memberId === selfMemberId)),
-        )
-        .slice(-Math.min(cfg.contextWindowSize, 6))
-        .map((m) => ({
-          authorName: m.author.displayName,
-          body: m.body,
-          isBot: Boolean(selfMemberId) && m.author.memberId === selfMemberId,
-          createdAt: m.createdAt,
-        }));
+      if (cfg.contextWindowSize > 0) {
+        const historyResp = await this.simapService.getRoomChat(watcher.roomId, {
+          limit: Math.max(cfg.contextWindowSize, 6),
+        });
+
+        const threeMinAgo = Date.now() - 3 * 60 * 1000;
+        history = (historyResp.messages || [])
+          .filter(
+            (m) =>
+              !m.deleted &&
+              Boolean(m.body?.trim()) &&
+              m.id !== msg.id &&
+              new Date(m.createdAt).getTime() >= threeMinAgo &&
+              (m.author.memberId === msg.author.memberId ||
+                (Boolean(selfMemberId) && m.author.memberId === selfMemberId)),
+          )
+          .slice(-Math.min(cfg.contextWindowSize, 6))
+          .map((m) => ({
+            authorName: m.author.displayName,
+            body: m.body,
+            isBot: Boolean(selfMemberId) && m.author.memberId === selfMemberId,
+            createdAt: m.createdAt,
+          }));
+      }
+
+      // Strip leading @SelfDisplayName tag so Gemini focuses purely on the question text
+      let cleanedTriggerBody = effectiveBody;
+      if (selfDisplayName && cleanedTriggerBody) {
+        const escapedSelf = selfDisplayName.replace(
+          /[.*+?^${}()|[\]\\]/g,
+          '\\$&',
+        );
+        const stripped = cleanedTriggerBody
+          .replace(new RegExp(`@${escapedSelf}(?:[,:;\\s-]+|$)`, 'gi'), '')
+          .trim();
+        if (stripped) {
+          cleanedTriggerBody = stripped;
+        }
+      }
 
       let triggerImage: { mimeType: string; base64: string } | null = null;
       if (msg.image) {
@@ -750,7 +774,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         botDisplayName: selfDisplayName || 'BoneAI',
         history,
         triggerAuthor: msg.author.displayName,
-        triggerBody: effectiveBody || '[Người dùng vừa gửi một hình ảnh]',
+        triggerBody: cleanedTriggerBody || '[Người dùng vừa gửi một hình ảnh]',
         triggerImage,
         willPrefixMention,
         temperature: cfg.temperature,

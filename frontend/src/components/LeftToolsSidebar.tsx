@@ -598,15 +598,15 @@ export default function LeftToolsSidebar({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="mb-1 block text-[10px] text-zinc-400">
-                    Ngữ cảnh (số tin)
+                    Ngữ cảnh cũ (0 = chỉ tin mới nhất)
                   </label>
                   <input
                     type="number"
-                    min={1}
+                    min={0}
                     max={40}
                     value={contextWindowSize}
                     onChange={(e) =>
-                      setContextWindowSize(Number(e.target.value) || 1)
+                      setContextWindowSize(Math.max(0, Number(e.target.value) || 0))
                     }
                     className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100"
                   />
