@@ -17,6 +17,7 @@ export interface BotConfig {
   triggerOnMention: boolean;
   triggerKeywords: string[];
   replyMentionAuthor: boolean;
+  botReplyPrefix: string;
   systemPrompt: string;
   contextWindowSize: number;
   cooldownSeconds: number;
@@ -73,6 +74,7 @@ export class AppConfigService {
       triggerOnMention: true,
       triggerKeywords: [],
       replyMentionAuthor: true,
+      botReplyPrefix: '🤖 [BOT của Bò Né]',
       systemPrompt: DEFAULT_SYSTEM_PROMPT,
       contextWindowSize: 0,
       cooldownSeconds: 5,
@@ -194,6 +196,9 @@ export class AppConfigService {
     }
     if (typeof patch.replyMentionAuthor === 'boolean') {
       next.replyMentionAuthor = patch.replyMentionAuthor;
+    }
+    if (typeof patch.botReplyPrefix === 'string') {
+      next.botReplyPrefix = patch.botReplyPrefix.trim();
     }
     if (typeof patch.systemPrompt === 'string') {
       next.systemPrompt = patch.systemPrompt;

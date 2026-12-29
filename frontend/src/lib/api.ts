@@ -13,6 +13,7 @@ export interface PublicBotConfig {
   triggerOnMention: boolean;
   triggerKeywords: string[];
   replyMentionAuthor: boolean;
+  botReplyPrefix: string;
   systemPrompt: string;
   contextWindowSize: number;
   cooldownSeconds: number;

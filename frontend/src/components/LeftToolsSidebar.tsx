@@ -123,6 +123,9 @@ export default function LeftToolsSidebar({
   );
   const [triggerOnMention, setTriggerOnMention] = useState(config.triggerOnMention);
   const [replyMentionAuthor, setReplyMentionAuthor] = useState(config.replyMentionAuthor);
+  const [botReplyPrefix, setBotReplyPrefix] = useState(
+    config.botReplyPrefix ?? '🤖 [BOT của Bò Né]',
+  );
   const [keywords, setKeywords] = useState<string[]>(config.triggerKeywords || []);
   const [newKeyword, setNewKeyword] = useState('');
   const [systemPrompt, setSystemPrompt] = useState(config.systemPrompt);
@@ -198,6 +201,7 @@ export default function LeftToolsSidebar({
         replyToAllMessages,
         triggerOnMention,
         replyMentionAuthor,
+        botReplyPrefix,
         triggerKeywords: keywords,
         systemPrompt,
         contextWindowSize,
@@ -498,6 +502,19 @@ export default function LeftToolsSidebar({
                     className="h-4 w-4 accent-emerald-500"
                   />
                 </label>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-zinc-300">
+                    Nhãn đầu tin nhắn bot (để trống nếu không gắn)
+                  </label>
+                  <input
+                    type="text"
+                    value={botReplyPrefix}
+                    onChange={(e) => setBotReplyPrefix(e.target.value)}
+                    placeholder="🤖 [BOT của Bò Né]"
+                    className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
               </div>
 
               {/* Keywords */}

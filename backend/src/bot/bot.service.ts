@@ -781,11 +781,13 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         maxReplyLength: cfg.maxReplyLength,
       });
 
-      let finalBody = replyRaw;
+      const botPrefix = cfg.botReplyPrefix?.trim() || '';
+      const leadingBotTag = botPrefix ? `${botPrefix} ` : '';
+      let finalBody = `${leadingBotTag}${replyRaw}`;
       let mentions: SimapPostMention[] = [];
 
       if (willPrefixMention) {
-        const prefix = `@${msg.author.displayName}`;
+        const mentionTag = `@${msg.author.displayName}`;
         // Strip accidental duplicate greeting/name at the start if model still echoes it
         const escapedName = msg.author.displayName.replace(
           /[.*+?^${}()|[\]\\]/g,
@@ -794,13 +796,15 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         const cleanedReply = replyRaw
           .replace(new RegExp(`^@?${escapedName}[,!:;\\s-]+`, 'i'), '')
           .trim();
-        finalBody = `${prefix} ${cleanedReply || replyRaw}`;
+        finalBody = `${leadingBotTag}${mentionTag} ${cleanedReply || replyRaw}`;
         // Simap uses Unicode code-point offsets ([...str].length)
+        const start = [...leadingBotTag].length;
+        const end = start + [...mentionTag].length;
         mentions = [
           {
             memberId: msg.author.memberId,
-            start: 0,
-            end: [...prefix].length,
+            start,
+            end,
           },
         ];
       }
