@@ -82,6 +82,32 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   async onModuleInit(): Promise<void> {
+    this.worldService.setRoomChatPoster(async (roomId, body, mentions = []) => {
+      const postMentions: SimapPostMention[] = [];
+      for (const m of mentions) {
+        if (!m.memberId || !m.displayName) continue;
+        const needle = `@${m.displayName}`;
+        const idx = body.indexOf(needle);
+        if (idx !== -1) {
+          const start = [...body.slice(0, idx)].length;
+          const end = start + [...needle].length;
+          postMentions.push({ memberId: m.memberId, start, end });
+        }
+      }
+      const posted = await this.sendRoomMessageWithRetry(
+        roomId,
+        body,
+        postMentions,
+      );
+      if (posted.message?.id) {
+        this.rememberMessageId(posted.message.id);
+        this.events$.next({
+          type: 'chat',
+          payload: { roomId, messages: [posted.message] },
+        });
+      }
+    });
+
     this.pingTimer = setInterval(() => {
       this.events$.next({ type: 'ping', payload: { ts: Date.now() } });
     }, 25_000);
@@ -566,6 +592,10 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
               `SSE kết nối thành công tới phòng ${watcher.roomName}`,
               { roomId: watcher.roomId, roomName: watcher.roomName },
             );
+            void this.worldService.seedRoomMusic(
+              watcher.roomId,
+              watcher.roomName,
+            );
             this.emitStatus();
           },
           onSignal: (kind) => {
@@ -581,6 +611,11 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
               );
             } else if (kind === 'presence') {
               void this.worldService.onRoomPresenceSignal(
+                watcher.roomId,
+                watcher.roomName,
+              );
+            } else if (kind === 'music') {
+              void this.worldService.onRoomMusicSignal(
                 watcher.roomId,
                 watcher.roomName,
               );
@@ -777,29 +812,50 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         isBot: boolean;
         createdAt?: string;
       }> = [];
+      let recentImageMsg: SimapChatMessage | null = null;
 
       if (cfg.contextWindowSize > 0) {
         const historyResp = await this.simapService.getRoomChat(watcher.roomId, {
-          limit: Math.max(cfg.contextWindowSize + 2, 12),
+          limit: Math.max(cfg.contextWindowSize + 4, 15),
         });
 
-        const twentyMinAgo = Date.now() - 20 * 60 * 1000;
-        history = (historyResp.messages || [])
+        const tenMinAgo = Date.now() - 10 * 60 * 1000;
+        const fiveMinAgo = Date.now() - 5 * 60 * 1000;
+        const eligible = (historyResp.messages || [])
           .filter(
             (m) =>
               !m.deleted &&
-              Boolean(m.body?.trim()) &&
+              (Boolean(m.body?.trim()) || Boolean(m.image)) &&
               m.id !== msg.id &&
               Number(m.id) < Number(msg.id) &&
-              new Date(m.createdAt).getTime() >= twentyMinAgo,
+              new Date(m.createdAt).getTime() >= tenMinAgo,
           )
-          .slice(-cfg.contextWindowSize)
-          .map((m) => ({
-            authorName: m.author.displayName,
-            body: m.body,
-            isBot: Boolean(selfMemberId) && m.author.memberId === selfMemberId,
-            createdAt: m.createdAt,
-          }));
+          .slice(-cfg.contextWindowSize);
+
+        history = eligible.map((m) => ({
+          authorName: m.author.displayName,
+          body: m.body?.trim()
+            ? m.image
+              ? `${m.body.trim()} [kèm 1 hình ảnh]`
+              : m.body.trim()
+            : '[Đã gửi 1 hình ảnh]',
+          isBot: Boolean(selfMemberId) && m.author.memberId === selfMemberId,
+          createdAt: m.createdAt,
+        }));
+
+        // Pick the most recent image within the last 5 minutes for context vision
+        if (!msg.image) {
+          for (let i = eligible.length - 1; i >= 0; i--) {
+            const candidate = eligible[i];
+            if (
+              candidate.image &&
+              new Date(candidate.createdAt).getTime() >= fiveMinAgo
+            ) {
+              recentImageMsg = candidate;
+              break;
+            }
+          }
+        }
       }
 
       // Strip leading @SelfDisplayName tag so Gemini focuses purely on the question text
@@ -834,6 +890,40 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         }
       }
 
+      let contextImage: {
+        authorName: string;
+        mimeType: string;
+        base64: string;
+        createdAt?: string;
+      } | null = null;
+      if (!triggerImage && recentImageMsg) {
+        try {
+          const img = await this.simapService.getChatImage(
+            watcher.roomId,
+            recentImageMsg.id,
+          );
+          if (img) {
+            contextImage = {
+              authorName: recentImageMsg.author.displayName,
+              mimeType: img.mimeType,
+              base64: img.buffer.toString('base64'),
+              createdAt: recentImageMsg.createdAt,
+            };
+          }
+        } catch {
+          // Non-fatal
+        }
+      }
+
+      // Live lightweight summary of BoneAI's own data (RPS data collection + skip detective)
+      const rpsSnap = this.battleService.getStatus();
+      const worldSnap = this.worldService.getStatus();
+      const totalRoundsCollected = rpsSnap.opponentInsights.reduce(
+        (sum, o) => sum + o.roundsSeen,
+        0,
+      );
+      const botRuntimeInfo = `Kéo Búa Bao đã collect ${totalRoundsCollected} lượt ra chiêu từ ${rpsSnap.opponentInsights.length} đối thủ (thành tích ${rpsSnap.stats.wins} thắng / ${rpsSnap.stats.losses} thua / ${rpsSnap.stats.draws} hòa, lãi ròng ${rpsSnap.stats.netCookies >= 0 ? '+' : ''}${rpsSnap.stats.netCookies} 🍪); Thám tử skip nhạc đã bắt ${worldSnap.stats.skipsDetected} ca.`;
+
       const willPrefixMention = Boolean(
         !isSelfTestCommand &&
           cfg.replyMentionAuthor &&
@@ -851,6 +941,8 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         triggerAuthor: msg.author.displayName,
         triggerBody: cleanedTriggerBody || '[Người dùng vừa gửi một hình ảnh]',
         triggerImage,
+        contextImage,
+        botRuntimeInfo,
         willPrefixMention,
         source: 'bot_reply',
         temperature: cfg.temperature,
@@ -930,6 +1022,26 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private normalizeVietnamese(text: string): string {
+    return text
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  private matchesWordPhrase(normalizedBody: string, rawPhrase: string): boolean {
+    const normalizedPhrase = this.normalizeVietnamese(rawPhrase);
+    if (!normalizedPhrase) return false;
+    const escaped = normalizedPhrase
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      .replace(/\s+/g, '\\s+');
+    const regex = new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, 'i');
+    return regex.test(normalizedBody);
+  }
+
   private matchTrigger(
     msg: SimapChatMessage,
     selfMemberId: string,
@@ -937,7 +1049,9 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     triggerOnMention: boolean,
     triggerKeywords: string[],
   ): string | null {
-    const bodyLower = msg.body.toLowerCase();
+    const bodyRaw = msg.body || '';
+    const bodyLower = bodyRaw.toLowerCase();
+    const bodyNorm = this.normalizeVietnamese(bodyRaw);
 
     if (triggerOnMention) {
       if (
@@ -947,19 +1061,23 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       ) {
         return '@mention';
       }
-      if (
-        selfDisplayName &&
-        bodyLower.includes(`@${selfDisplayName.toLowerCase()}`)
-      ) {
-        return `@${selfDisplayName}`;
+      if (selfDisplayName) {
+        const cleanSelf = selfDisplayName.replace(/[`'"]+$/g, '').trim();
+        if (
+          bodyLower.includes(`@${selfDisplayName.toLowerCase()}`) ||
+          (cleanSelf &&
+            bodyNorm.includes(`@${this.normalizeVietnamese(cleanSelf)}`))
+        ) {
+          return `@${selfDisplayName}`;
+        }
       }
     }
 
     for (const kw of triggerKeywords) {
-      const normalized = kw.trim().toLowerCase();
-      if (!normalized) continue;
-      if (bodyLower.includes(normalized)) {
-        return `từ khóa "${kw}"`;
+      const trimmed = kw.trim();
+      if (!trimmed) continue;
+      if (this.matchesWordPhrase(bodyNorm, trimmed)) {
+        return `từ khóa "${trimmed}"`;
       }
     }
 

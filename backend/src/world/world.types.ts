@@ -68,22 +68,98 @@ export interface SimapWardrobeItem {
   hidden?: boolean;
 }
 
+export interface SimapMusicTrack {
+  id: string;
+  title: string;
+  artist?: string | null;
+  durationMs: number;
+}
+
+export interface SimapMusicQueueItem {
+  id: string;
+  track: SimapMusicTrack;
+  addedBy?: {
+    memberId: string;
+    name: string;
+  } | null;
+  uploadedBy?: {
+    name: string;
+    deactivated?: boolean;
+  } | null;
+  uploadedAt?: string;
+}
+
+export interface SimapRoomMusicState {
+  roomId: string;
+  source?: string;
+  hasJukebox?: boolean;
+  status: 'stopped' | 'playing' | 'paused';
+  track: SimapMusicTrack | null;
+  startedAtMs?: number | null;
+  pausedOffsetMs?: number | null;
+  serverTimeMs?: number;
+  playlist?: unknown[];
+  queue?: SimapMusicQueueItem[];
+}
+
+export interface SimapPointsSettings {
+  enabled: boolean;
+  musicUploadPrice?: number;
+  musicQueuePrice?: number;
+  musicSkipPrice?: number;
+}
+
+export interface SimapRankingItem {
+  rank: number;
+  memberId: string;
+  displayName: string;
+  points: number;
+  isMe?: boolean;
+}
+
+export interface SimapPointsRankingResponse {
+  board: string;
+  weekStart?: string | null;
+  items: SimapRankingItem[];
+  own?: SimapRankingItem | null;
+}
+
 export interface WorldLogEntry {
   id: string;
   timestamp: string;
-  level: 'info' | 'emote' | 'outfit' | 'kudos' | 'warning' | 'error';
+  level:
+    | 'info'
+    | 'emote'
+    | 'outfit'
+    | 'kudos'
+    | 'detective'
+    | 'warning'
+    | 'error';
   message: string;
+}
+
+export interface WorldNowPlayingSummary {
+  roomId: string;
+  roomName: string;
+  title: string;
+  artist: string | null;
+  addedByName: string | null;
+  startedAtMs: number;
+  durationMs: number;
 }
 
 export interface WorldStatusSnapshot {
   kudosBudget: SimapKudosBudget | null;
   unlockedItemsCount: number;
   currentLook: SimapLook | null;
+  nowPlaying: WorldNowPlayingSummary | null;
+  skipPrice: number;
   stats: {
     emotesSent: number;
     outfitsSwapped: number;
     kudosReturned: number;
     kudosAutoShared: number;
+    skipsDetected: number;
   };
   logs: WorldLogEntry[];
 }

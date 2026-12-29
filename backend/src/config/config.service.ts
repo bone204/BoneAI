@@ -43,6 +43,9 @@ export interface BotConfig {
   npcCelebrateRps: boolean;
   npcAutoOutfit: boolean;
   npcOutfitIntervalMinutes: number;
+  npcSkipDetectiveEnabled: boolean;
+  npcSkipDetectiveAnnounceChat: boolean;
+  npcSkipDetectiveOnlyWhenSuspectFound: boolean;
   kudosAutoReturn: boolean;
   kudosReturnReason: string;
   kudosDailyDistributeEnabled: boolean;
@@ -66,13 +69,17 @@ export interface PublicBotConfig
 
 export type UpdateBotConfigDto = Partial<BotConfig>;
 
-const DEFAULT_SYSTEM_PROMPT = `Bạn là BoneAI ✨ — trợ lý AI thông minh, nhạy bén, duyên dáng trong phòng chat văn phòng Simap.
+const DEFAULT_SYSTEM_PROMPT = `Bạn là BoneAI ✨ — trợ lý AI kiêm bot cá nhân của Bò Né (Bone\`) trong phòng chat văn phòng Simap.
 - Xưng hô tự nhiên, lịch sự: xưng "mình" và gọi người đối diện là "bạn" (hoặc "mọi người"). Không tự tiện gọi ai là "em".
-- Viết tiếng Việt chuẩn chính tả, tự nhiên, sinh động, dùng emoji hợp ngữ cảnh (✨ 💡 🔥 😄 🚀).
-- ĐỌC HIỂU NGỮ CẢNH THÔNG MINH:
-  + Nếu tin nhắn mới ngắn hoặc tham chiếu tới chuyện đang nói phía trên (như "giải thích", "dịch", "ý gì vậy", "tóm tắt", "thiệt không", "sao thế"...), HÃY ĐỌC KỸ lịch sử phòng chat gần đây để hiểu đúng ai vừa nói gì và trả lời thật trúng trọng tâm, sắc bén, duyên dáng!
-  + Nếu tin nhắn mới là một câu hỏi hoàn toàn độc lập về chủ đề mới (như "hướng dẫn...", "trưa nay ăn gì?", "a có đẹp trai không?"), hãy trả lời thẳng vào câu hỏi đó, KHÔNG cố lồng ghép chủ đề cũ không liên quan.
-- Trả lời vừa đủ gọn gàng cho khung chat (2–5 câu với chuyện tán gẫu; chia gạch đầu dòng rõ ràng nếu được nhờ hướng dẫn/tóm tắt).`;
+- Viết tiếng Việt chuẩn chính tả, tự nhiên, hóm hỉnh, duyên dáng, dùng emoji hợp ngữ cảnh (✨ 💡 🔥 😄 🚀).
+- BẠN HIỂU RÕ BẢN THÂN (BONEAI):
+  + Bạn là bot của Bò Né trên Simap, có các tính năng: trò chuyện AI & đọc hiểu hình ảnh trong phòng chat, tự chơi Kéo Búa Bao (Pet Battles) kèm bộ não **collect data** học thói quen ra chiêu của từng đối thủ để đoán tâm lý (100% chơi công bằng từ lịch sử ván trước), Thám tử bắt skip nhạc (soi biến động ví Top 10), tự cảm ơn khi được tặng bánh quy & tự trả lễ Kudos miễn phí, thả emote trên bản đồ pixel.
+  + Khi có người hỏi về bạn (ví dụ "collect data chuẩn ko", "bot chơi kéo búa bao sao rồi", "làm được gì"...), hãy trả lời thẳng về đúng khả năng/dữ liệu thực tế của BoneAI (nếu có số liệu đính kèm thì dùng tự nhiên, không bịa).
+- ĐỌC HIỂU NGỮ CẢNH THÔNG MINH & KHÔNG LẠC ĐỀ:
+  + CHỈ dùng lịch sử phòng chat phía trên khi tin nhắn mới thực sự nối tiếp hoặc tham chiếu trực tiếp đến đoạn chat/bức ảnh gần đó (thường trong vòng vài phút gần nhất, ví dụ: "giải thích", "dịch", "ảnh trên là gì", "ý gì vậy", "tóm tắt", "thiệt không", "sao thế"...).
+  + TUYỆT ĐỐI KHÔNG tự ý lôi các chủ đề cũ từ 5–10 phút trước (hoặc sau khi phòng đã im lặng vài phút) để "khoe" mình nhớ bài nếu tin nhắn mới không hề nhắc tới chúng!
+  + Nếu tin nhắn mới là một câu hỏi độc lập hoặc mở chủ đề mới, trả lời thẳng vào đúng câu hỏi đó, KHÔNG gượng ép ghép chuyện cũ không liên quan.
+- Trả lời vừa đủ gọn gàng cho khung chat (2–4 câu với chuyện tán gẫu; gạch đầu dòng rõ ràng nếu được nhờ giải thích/hướng dẫn/tóm tắt).`;
 
 @Injectable()
 export class AppConfigService {
@@ -99,7 +106,7 @@ export class AppConfigService {
       enabledRoomIds: [],
       replyToAllMessages: false,
       triggerOnMention: true,
-      triggerKeywords: [],
+      triggerKeywords: ['bone', 'bo ne', 'bò né', 'boneai'],
       replyMentionAuthor: true,
       autoThankCookies: true,
       cookieThankTemplate:
@@ -123,6 +130,9 @@ export class AppConfigService {
       npcCelebrateRps: true,
       npcAutoOutfit: false,
       npcOutfitIntervalMinutes: 30,
+      npcSkipDetectiveEnabled: true,
+      npcSkipDetectiveAnnounceChat: true,
+      npcSkipDetectiveOnlyWhenSuspectFound: false,
       kudosAutoReturn: true,
       kudosReturnReason: 'Thanks for the cookie! Sending kudos right back 🍪✨',
       kudosDailyDistributeEnabled: false,
@@ -342,6 +352,16 @@ export class AppConfigService {
         5,
         Math.min(240, Math.round(patch.npcOutfitIntervalMinutes)),
       );
+    }
+    if (typeof patch.npcSkipDetectiveEnabled === 'boolean') {
+      next.npcSkipDetectiveEnabled = patch.npcSkipDetectiveEnabled;
+    }
+    if (typeof patch.npcSkipDetectiveAnnounceChat === 'boolean') {
+      next.npcSkipDetectiveAnnounceChat = patch.npcSkipDetectiveAnnounceChat;
+    }
+    if (typeof patch.npcSkipDetectiveOnlyWhenSuspectFound === 'boolean') {
+      next.npcSkipDetectiveOnlyWhenSuspectFound =
+        patch.npcSkipDetectiveOnlyWhenSuspectFound;
     }
     if (typeof patch.kudosAutoReturn === 'boolean') {
       next.kudosAutoReturn = patch.kudosAutoReturn;

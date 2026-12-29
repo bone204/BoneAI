@@ -70,6 +70,27 @@ export default function WorldNpcKudosTab({
   const [npcOutfitIntervalMinutes, setNpcOutfitIntervalMinutes] = useState(
     config.npcOutfitIntervalMinutes ?? 30,
   );
+  const [npcSkipDetectiveEnabled, setNpcSkipDetectiveEnabled] = useState(
+    config.npcSkipDetectiveEnabled ?? true,
+  );
+  const [npcSkipDetectiveAnnounceChat, setNpcSkipDetectiveAnnounceChat] =
+    useState(config.npcSkipDetectiveAnnounceChat ?? true);
+  const [
+    npcSkipDetectiveOnlyWhenSuspectFound,
+    setNpcSkipDetectiveOnlyWhenSuspectFound,
+  ] = useState(config.npcSkipDetectiveOnlyWhenSuspectFound ?? false);
+
+  useEffect(() => {
+    setNpcSkipDetectiveEnabled(config.npcSkipDetectiveEnabled ?? true);
+    setNpcSkipDetectiveAnnounceChat(config.npcSkipDetectiveAnnounceChat ?? true);
+    setNpcSkipDetectiveOnlyWhenSuspectFound(
+      config.npcSkipDetectiveOnlyWhenSuspectFound ?? false,
+    );
+  }, [
+    config.npcSkipDetectiveEnabled,
+    config.npcSkipDetectiveAnnounceChat,
+    config.npcSkipDetectiveOnlyWhenSuspectFound,
+  ]);
 
   const [kudosAutoReturn, setKudosAutoReturn] = useState(
     config.kudosAutoReturn ?? true,
@@ -152,6 +173,9 @@ export default function WorldNpcKudosTab({
         npcCelebrateRps,
         npcAutoOutfit,
         npcOutfitIntervalMinutes,
+        npcSkipDetectiveEnabled,
+        npcSkipDetectiveAnnounceChat,
+        npcSkipDetectiveOnlyWhenSuspectFound,
         kudosAutoReturn,
         kudosReturnReason,
         kudosDailyDistributeEnabled,
@@ -255,6 +279,36 @@ export default function WorldNpcKudosTab({
     }
   };
 
+  const handleQuickSkipToggle = async (
+    patch: Partial<{
+      npcSkipDetectiveEnabled: boolean;
+      npcSkipDetectiveAnnounceChat: boolean;
+      npcSkipDetectiveOnlyWhenSuspectFound: boolean;
+    }>,
+  ) => {
+    if (typeof patch.npcSkipDetectiveEnabled === 'boolean') {
+      setNpcSkipDetectiveEnabled(patch.npcSkipDetectiveEnabled);
+    }
+    if (typeof patch.npcSkipDetectiveAnnounceChat === 'boolean') {
+      setNpcSkipDetectiveAnnounceChat(patch.npcSkipDetectiveAnnounceChat);
+    }
+    if (typeof patch.npcSkipDetectiveOnlyWhenSuspectFound === 'boolean') {
+      setNpcSkipDetectiveOnlyWhenSuspectFound(
+        patch.npcSkipDetectiveOnlyWhenSuspectFound,
+      );
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await botApi.updateConfig(patch);
+      onUpdated(res.config, res.status);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const budget = world?.kudosBudget;
   const remainingPct =
     budget && budget.weeklyBudget > 0
@@ -263,6 +317,120 @@ export default function WorldNpcKudosTab({
 
   return (
     <div className="space-y-3.5">
+      {/* SECTION 0: SKIP MUSIC DETECTIVE */}
+      <div
+        className={`rounded-xl border p-3 space-y-2.5 transition ${
+          npcSkipDetectiveEnabled
+            ? 'border-rose-500/35 bg-rose-500/5'
+            : 'border-zinc-800 bg-zinc-900/40'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-200">
+              <span>🕵️‍♂️</span>
+              Thám tử Bắt Skip Nhạc
+            </div>
+            <p className="mt-0.5 text-[10px] text-zinc-400">
+              Đã bắt: {world?.stats.skipsDetected ?? 0} · Phí skip{' '}
+              {world?.skipPrice ?? 2} 🍪
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void handleQuickSkipToggle({
+                npcSkipDetectiveEnabled: !npcSkipDetectiveEnabled,
+              })
+            }
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition disabled:opacity-50 ${
+              npcSkipDetectiveEnabled
+                ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-200 hover:bg-rose-500/20 hover:border-rose-500/50 hover:text-rose-200'
+                : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-emerald-500/50 hover:bg-emerald-500/15 hover:text-emerald-200'
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                npcSkipDetectiveEnabled ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-500'
+              }`}
+            />
+            {npcSkipDetectiveEnabled ? 'Đang BẬT · Bấm để TẮT' : 'Đã TẮT · Bấm để BẬT'}
+          </button>
+        </div>
+
+        <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-2.5 py-2 text-[11px]">
+          {world?.nowPlaying ? (
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-zinc-100">
+                🎵 <span className="font-medium">{world.nowPlaying.title}</span>
+                {world.nowPlaying.addedByName && (
+                  <span className="text-zinc-400">
+                    {' '}
+                    · bởi {world.nowPlaying.addedByName}
+                  </span>
+                )}
+              </span>
+              <span className="shrink-0 font-mono text-[10px] text-emerald-400">
+                LIVE
+              </span>
+            </div>
+          ) : (
+            <span className="text-zinc-500">
+              🔇 Phòng chưa phát nhạc (đang chờ tín hiệu SSE)...
+            </span>
+          )}
+        </div>
+
+        {npcSkipDetectiveEnabled && (
+          <div className="space-y-1.5">
+            <label className="flex cursor-pointer items-center justify-between rounded-lg border border-zinc-800/80 bg-zinc-950/50 px-2.5 py-2">
+              <div>
+                <p className="text-[11px] font-medium text-zinc-100">
+                  📢 Tự nhắn bóc phốt lên khung chat phòng
+                </p>
+                <p className="text-[10px] text-zinc-400">
+                  Tắt mục này để chỉ ghi log bí mật ở đây, không nhắn ra chat
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={npcSkipDetectiveAnnounceChat}
+                disabled={busy}
+                onChange={(e) =>
+                  void handleQuickSkipToggle({
+                    npcSkipDetectiveAnnounceChat: e.target.checked,
+                  })
+                }
+                className="h-4 w-4 accent-rose-500"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-center justify-between rounded-lg border border-zinc-800/80 bg-zinc-950/50 px-2.5 py-2">
+              <div>
+                <p className="text-[11px] font-medium text-zinc-100">
+                  🎯 Chỉ nhắn chat khi bắt trúng nghi phạm Top 10
+                </p>
+                <p className="text-[10px] text-zinc-400">
+                  Tắt mục này nếu muốn bot vẫn báo vui khi thủ phạm ngoài Top 10
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={npcSkipDetectiveOnlyWhenSuspectFound}
+                disabled={busy}
+                onChange={(e) =>
+                  void handleQuickSkipToggle({
+                    npcSkipDetectiveOnlyWhenSuspectFound: e.target.checked,
+                  })
+                }
+                className="h-4 w-4 accent-rose-500"
+              />
+            </label>
+          </div>
+        )}
+      </div>
+
       {/* SECTION 1: FREE KUDOS BUDGET & AUTO-RETURN (#4) */}
       <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 space-y-2.5">
         <div className="flex items-center justify-between">

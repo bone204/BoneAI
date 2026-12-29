@@ -19,7 +19,10 @@ import {
   SimapEmoteKey,
   SimapKudosBudget,
   SimapLook,
+  SimapPointsRankingResponse,
+  SimapPointsSettings,
   SimapRoomEmotesResponse,
+  SimapRoomMusicState,
   SimapRoomPositionsResponse,
   SimapRoomPresenceResponse,
   SimapWardrobeItem,
@@ -560,6 +563,28 @@ export class SimapService {
       return flat;
     }
     return [];
+  }
+
+  async getRoomMusic(roomId: string): Promise<SimapRoomMusicState> {
+    return this.apiRequest<SimapRoomMusicState>(
+      `/api/rooms/${encodeURIComponent(roomId)}/music`,
+      { method: 'GET' },
+    );
+  }
+
+  async getPointsSettings(): Promise<SimapPointsSettings> {
+    return this.apiRequest<SimapPointsSettings>('/api/points/settings', {
+      method: 'GET',
+    });
+  }
+
+  async getPointsRanking(
+    board: 'richest' | 'earners' | 'spenders',
+  ): Promise<SimapPointsRankingResponse> {
+    return this.apiRequest<SimapPointsRankingResponse>(
+      `/api/points/ranking?board=${encodeURIComponent(board)}`,
+      { method: 'GET' },
+    );
   }
 
   /**

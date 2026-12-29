@@ -39,6 +39,9 @@ export interface PublicBotConfig {
   npcCelebrateRps: boolean;
   npcAutoOutfit: boolean;
   npcOutfitIntervalMinutes: number;
+  npcSkipDetectiveEnabled: boolean;
+  npcSkipDetectiveAnnounceChat: boolean;
+  npcSkipDetectiveOnlyWhenSuspectFound: boolean;
   kudosAutoReturn: boolean;
   kudosReturnReason: string;
   kudosDailyDistributeEnabled: boolean;
@@ -246,19 +249,39 @@ export interface SimapKudosBudget {
 export interface WorldLogEntry {
   id: string;
   timestamp: string;
-  level: 'info' | 'emote' | 'outfit' | 'kudos' | 'warning' | 'error';
+  level:
+    | 'info'
+    | 'emote'
+    | 'outfit'
+    | 'kudos'
+    | 'detective'
+    | 'warning'
+    | 'error';
   message: string;
+}
+
+export interface WorldNowPlayingSummary {
+  roomId: string;
+  roomName: string;
+  title: string;
+  artist: string | null;
+  addedByName: string | null;
+  startedAtMs: number;
+  durationMs: number;
 }
 
 export interface WorldStatusSnapshot {
   kudosBudget: SimapKudosBudget | null;
   unlockedItemsCount: number;
   currentLook: Record<string, string | null | undefined> | null;
+  nowPlaying: WorldNowPlayingSummary | null;
+  skipPrice: number;
   stats: {
     emotesSent: number;
     outfitsSwapped: number;
     kudosReturned: number;
     kudosAutoShared: number;
+    skipsDetected: number;
   };
   logs: WorldLogEntry[];
 }

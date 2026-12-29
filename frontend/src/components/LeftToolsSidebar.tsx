@@ -122,6 +122,7 @@ export default function LeftToolsSidebar({
   const [loadingRooms, setLoadingRooms] = useState(false);
   const [togglingRoomId, setTogglingRoomId] = useState<string | null>(null);
   const [roomsError, setRoomsError] = useState<string | null>(null);
+  const [togglingSkip, setTogglingSkip] = useState(false);
 
   // Rules & Prompt state
   const [replyToAllMessages, setReplyToAllMessages] = useState(
@@ -291,6 +292,51 @@ export default function LeftToolsSidebar({
         onUpdated={onUpdated}
         onRoomsLoaded={onRoomsLoaded}
       />
+
+      {/* Quick 1-click toggle for Skip Detective (always visible regardless of active tab) */}
+      <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3 py-2">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold text-zinc-100">
+            🕵️‍♂️ Thám tử Bắt Skip Nhạc
+          </p>
+          <p className="truncate text-[10px] text-zinc-400">
+            {config.npcSkipDetectiveEnabled
+              ? config.npcSkipDetectiveAnnounceChat
+                ? 'Đang bật & nhắn bóc phốt lên chat'
+                : 'Đang canh ngầm (chỉ ghi log)'
+              : 'Đang tắt hoàn toàn'}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={togglingSkip}
+          onClick={async () => {
+            setTogglingSkip(true);
+            try {
+              const res = await botApi.updateConfig({
+                npcSkipDetectiveEnabled: !config.npcSkipDetectiveEnabled,
+              });
+              onUpdated(res.config, res.status);
+            } finally {
+              setTogglingSkip(false);
+            }
+          }}
+          className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+            config.npcSkipDetectiveEnabled
+              ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-200 hover:border-rose-500/50 hover:bg-rose-500/20 hover:text-rose-200'
+              : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-emerald-500/50 hover:bg-emerald-500/15 hover:text-emerald-200'
+          }`}
+        >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              config.npcSkipDetectiveEnabled
+                ? 'bg-emerald-400 animate-pulse'
+                : 'bg-zinc-500'
+            }`}
+          />
+          {config.npcSkipDetectiveEnabled ? 'BẬT' : 'TẮT'}
+        </button>
+      </div>
 
       {/* 2. All Other Tools Grouped Inside Left Panel */}
       <div className="flex flex-1 flex-col rounded-2xl border border-zinc-800 bg-zinc-900/70 shadow-xl overflow-hidden">

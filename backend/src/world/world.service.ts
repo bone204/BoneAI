@@ -11,10 +11,33 @@ import {
   SimapEmoteKey,
   SimapKudosBudget,
   SimapLook,
+  SimapRoomMusicState,
   SimapWardrobeItem,
   WorldLogEntry,
+  WorldNowPlayingSummary,
   WorldStatusSnapshot,
 } from './world.types';
+
+export type RoomChatPoster = (
+  roomId: string,
+  body: string,
+  mentions?: Array<{ memberId: string; displayName: string }>,
+) => Promise<void>;
+
+interface TrackedRoomMusic {
+  roomId: string;
+  roomName: string;
+  status: 'stopped' | 'playing' | 'paused';
+  queueItemId: string | null;
+  trackId: string | null;
+  title: string;
+  artist: string | null;
+  durationMs: number;
+  startedAtMs: number;
+  addedByMemberId: string | null;
+  addedByName: string | null;
+  queueItemIds: Set<string>;
+}
 
 const EMOTE_LABEL: Record<SimapEmoteKey, string> = {
   wave: '👋 Vẫy tay',
@@ -36,6 +59,8 @@ const VALID_EMOTES = new Set<SimapEmoteKey>([
 export class WorldService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WorldService.name);
   private schedulerTimer: NodeJS.Timeout | null = null;
+  private rankingRefreshTimer: NodeJS.Timeout | null = null;
+  private roomChatPoster: RoomChatPoster | null = null;
 
   private selfMemberId = '';
   private kudosBudget: SimapKudosBudget | null = null;
@@ -46,6 +71,23 @@ export class WorldService implements OnModuleInit, OnModuleDestroy {
   private readonly roomPresenceKnown = new Map<string, Set<string>>();
   private readonly kudosReturnCooldowns = new Map<string, number>();
 
+  // Skip Detective state
+  private readonly roomMusicState = new Map<string, TrackedRoomMusic>();
+  private readonly musicSyncing = new Set<string>();
+  private readonly musicPendingResync = new Set<string>();
+  private spendersSnapshot = new Map<
+    string,
+    { displayName: string; points: number }
+  >();
+  private richestSnapshot = new Map<
+    string,
+    { displayName: string; points: number }
+  >();
+  private rankingSeeded = false;
+  private skipPrice = 2;
+  private uploadPlusQueuePrice = 2;
+  private lastReportedSkipKey = '';
+
   private lastEmoteSentAt = 0;
   private lastOutfitSwapAt = 0;
   private lastDailyDistributeDate = '';
@@ -54,6 +96,7 @@ export class WorldService implements OnModuleInit, OnModuleDestroy {
   private outfitsSwapped = 0;
   private kudosReturned = 0;
   private kudosAutoShared = 0;
+  private skipsDetected = 0;
 
   private readonly logs: WorldLogEntry[] = [];
 
@@ -67,6 +110,11 @@ export class WorldService implements OnModuleInit, OnModuleDestroy {
     this.schedulerTimer = setInterval(() => {
       void this.runPeriodicJobs();
     }, 60_000);
+
+    // Keep Top-10 spenders/richest baseline fresh every 15s while music is playing
+    this.rankingRefreshTimer = setInterval(() => {
+      void this.refreshRankingBaselineIfPlaying();
+    }, 15_000);
   }
 
   onModuleDestroy(): void {
@@ -74,6 +122,14 @@ export class WorldService implements OnModuleInit, OnModuleDestroy {
       clearInterval(this.schedulerTimer);
       this.schedulerTimer = null;
     }
+    if (this.rankingRefreshTimer) {
+      clearInterval(this.rankingRefreshTimer);
+      this.rankingRefreshTimer = null;
+    }
+  }
+
+  setRoomChatPoster(poster: RoomChatPoster): void {
+    this.roomChatPoster = poster;
   }
 
   setSelfMemberId(memberId: string): void {
@@ -81,15 +137,34 @@ export class WorldService implements OnModuleInit, OnModuleDestroy {
   }
 
   getStatus(): WorldStatusSnapshot {
+    let nowPlaying: WorldNowPlayingSummary | null = null;
+    for (const st of this.roomMusicState.values()) {
+      if (st.status === 'playing' && st.title) {
+        nowPlaying = {
+          roomId: st.roomId,
+          roomName: st.roomName,
+          title: st.title,
+          artist: st.artist,
+          addedByName: st.addedByName,
+          startedAtMs: st.startedAtMs,
+          durationMs: st.durationMs,
+        };
+        break;
+      }
+    }
+
     return {
       kudosBudget: this.kudosBudget,
       unlockedItemsCount: this.unlockedItems.length,
       currentLook: this.currentLook,
+      nowPlaying,
+      skipPrice: this.skipPrice,
       stats: {
         emotesSent: this.emotesSent,
         outfitsSwapped: this.outfitsSwapped,
         kudosReturned: this.kudosReturned,
         kudosAutoShared: this.kudosAutoShared,
+        skipsDetected: this.skipsDetected,
       },
       logs: [...this.logs],
     };
@@ -143,6 +218,355 @@ export class WorldService implements OnModuleInit, OnModuleDestroy {
     } catch {
       // Non-fatal
     }
+  }
+
+  /**
+   * Called by BotService when a room SSE connects (seeds current song & Top-10 ranking baseline).
+   */
+  async seedRoomMusic(roomId: string, roomName: string): Promise<void> {
+    if (!this.simapService.getTokenStatus().valid) return;
+    try {
+      const [music, settings] = await Promise.all([
+        this.simapService.getRoomMusic(roomId).catch(() => null),
+        this.simapService.getPointsSettings().catch(() => null),
+      ]);
+      if (settings) {
+        if (typeof settings.musicSkipPrice === 'number') {
+          this.skipPrice = settings.musicSkipPrice;
+        }
+        this.uploadPlusQueuePrice =
+          (settings.musicUploadPrice ?? 1) + (settings.musicQueuePrice ?? 1);
+      }
+      if (music) {
+        this.roomMusicState.set(
+          roomId,
+          this.buildTrackedMusic(roomId, roomName, music),
+        );
+      }
+      if (!this.rankingSeeded) {
+        await this.captureRankingBaseline();
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  /**
+   * Called by BotService when a room SSE emits `{"kind": "music"}`.
+   * Detects early skips and cross-checks Top-10 spenders/richest for exact `-skipPrice` cookie spend!
+   */
+  async onRoomMusicSignal(roomId: string, roomName: string): Promise<void> {
+    if (!this.simapService.getTokenStatus().valid) return;
+    if (this.musicSyncing.has(roomId)) {
+      this.musicPendingResync.add(roomId);
+      return;
+    }
+
+    this.musicSyncing.add(roomId);
+    try {
+      do {
+        this.musicPendingResync.delete(roomId);
+        await this.processRoomMusicUpdate(roomId, roomName);
+      } while (this.musicPendingResync.has(roomId));
+    } finally {
+      this.musicSyncing.delete(roomId);
+    }
+  }
+
+  private async processRoomMusicUpdate(
+    roomId: string,
+    roomName: string,
+  ): Promise<void> {
+    try {
+      const curRaw = await this.simapService.getRoomMusic(roomId);
+      const next = this.buildTrackedMusic(roomId, roomName, curRaw);
+      const prev = this.roomMusicState.get(roomId);
+      this.roomMusicState.set(roomId, next);
+
+      const cfg = this.configService.get();
+      if (!cfg.npcSkipDetectiveEnabled) {
+        return;
+      }
+
+      if (!prev) {
+        if (!this.rankingSeeded) {
+          await this.captureRankingBaseline();
+        }
+        return;
+      }
+
+      // Check whether previous playing track ended abruptly (early skip!)
+      const trackSwitched =
+        prev.status === 'playing' &&
+        Boolean(prev.queueItemId || prev.trackId) &&
+        (prev.queueItemId !== next.queueItemId || prev.trackId !== next.trackId);
+
+      const nowMs = curRaw.serverTimeMs || Date.now();
+      const elapsedMs = prev.startedAtMs > 0 ? nowMs - prev.startedAtMs : -1;
+      const isEarlySkip =
+        trackSwitched &&
+        prev.durationMs > 10_000 &&
+        elapsedMs >= 1_000 &&
+        elapsedMs < prev.durationMs - 6_000;
+
+      if (!isEarlySkip) {
+        // Absorb normal queue/upload spends into baseline immediately
+        await this.captureRankingBaseline();
+        return;
+      }
+
+      const skipEventKey = `${roomId}:${prev.queueItemId || prev.trackId}:${prev.startedAtMs}`;
+      if (skipEventKey === this.lastReportedSkipKey) {
+        await this.captureRankingBaseline();
+        return;
+      }
+      this.lastReportedSkipKey = skipEventKey;
+
+      // Tiny settle wait so Simap DB / ranking reflects the cookie spend
+      await new Promise((resolve) => setTimeout(resolve, 350));
+
+      const [spendersRes, richestRes, presenceRes, settingsRes] =
+        await Promise.all([
+          this.simapService.getPointsRanking('spenders').catch(() => null),
+          this.simapService.getPointsRanking('richest').catch(() => null),
+          this.simapService.getRoomPresence(roomId).catch(() => null),
+          this.simapService.getPointsSettings().catch(() => null),
+        ]);
+
+      if (settingsRes) {
+        if (typeof settingsRes.musicSkipPrice === 'number') {
+          this.skipPrice = settingsRes.musicSkipPrice;
+        }
+        this.uploadPlusQueuePrice =
+          (settingsRes.musicUploadPrice ?? 1) +
+          (settingsRes.musicQueuePrice ?? 1);
+      }
+
+      // Members who added a brand-new song to queue right now (avoid confusing upload+queue=2 with skip=2)
+      const newlyQueuedBy = new Set<string>();
+      for (const qItem of curRaw.queue || []) {
+        if (!prev.queueItemIds.has(qItem.id) && qItem.addedBy?.memberId) {
+          newlyQueuedBy.add(qItem.addedBy.memberId);
+        }
+      }
+
+      const presenceIds = new Set<string>();
+      for (const m of presenceRes?.members || []) {
+        const id = m.memberId || m.id;
+        if (id) presenceIds.add(id);
+      }
+
+      type Suspect = {
+        memberId: string;
+        displayName: string;
+        inRoom: boolean;
+        matchedBoards: number;
+      };
+      const suspectMap = new Map<string, Suspect>();
+
+      if (this.rankingSeeded && this.skipPrice > 0) {
+        for (const item of spendersRes?.items || []) {
+          const old = this.spendersSnapshot.get(item.memberId);
+          if (!old) continue;
+          const delta = item.points - old.points;
+          if (
+            delta === this.skipPrice &&
+            !(
+              newlyQueuedBy.has(item.memberId) &&
+              delta === this.uploadPlusQueuePrice
+            )
+          ) {
+            const curS = suspectMap.get(item.memberId);
+            suspectMap.set(item.memberId, {
+              memberId: item.memberId,
+              displayName: item.displayName,
+              inRoom: presenceIds.size === 0 || presenceIds.has(item.memberId),
+              matchedBoards: (curS?.matchedBoards ?? 0) + 1,
+            });
+          }
+        }
+
+        for (const item of richestRes?.items || []) {
+          const old = this.richestSnapshot.get(item.memberId);
+          if (!old) continue;
+          const drop = old.points - item.points;
+          if (
+            drop === this.skipPrice &&
+            !(
+              newlyQueuedBy.has(item.memberId) &&
+              drop === this.uploadPlusQueuePrice
+            )
+          ) {
+            const curS = suspectMap.get(item.memberId);
+            suspectMap.set(item.memberId, {
+              memberId: item.memberId,
+              displayName: item.displayName,
+              inRoom: presenceIds.size === 0 || presenceIds.has(item.memberId),
+              matchedBoards: (curS?.matchedBoards ?? 0) + 1,
+            });
+          }
+        }
+      }
+
+      // Refresh baseline immediately after diffing
+      if (spendersRes?.items) {
+        this.spendersSnapshot = new Map(
+          spendersRes.items.map((it) => [
+            it.memberId,
+            { displayName: it.displayName, points: it.points },
+          ]),
+        );
+      }
+      if (richestRes?.items) {
+        this.richestSnapshot = new Map(
+          richestRes.items.map((it) => [
+            it.memberId,
+            { displayName: it.displayName, points: it.points },
+          ]),
+        );
+      }
+      this.rankingSeeded = true;
+
+      const allSuspects = Array.from(suspectMap.values());
+      const inRoomSuspects = allSuspects.filter((s) => s.inRoom);
+      const finalSuspects =
+        inRoomSuspects.length > 0 ? inRoomSuspects : allSuspects;
+
+      const elapsedStr = this.formatMs(elapsedMs);
+      const totalStr = this.formatMs(prev.durationMs);
+      this.skipsDetected++;
+
+      const prefix = cfg.botReplyPrefix?.trim()
+        ? `${cfg.botReplyPrefix.trim()} `
+        : '';
+
+      let chatBody = '';
+      let mentions: Array<{ memberId: string; displayName: string }> = [];
+
+      if (finalSuspects.length === 1) {
+        const s = finalSuspects[0];
+        this.addLog(
+          'detective',
+          `🕵️‍♂️ Bắt quả tang ${s.displayName} vừa chi ${this.skipPrice} 🍪 skip bài "${prev.title}" (${elapsedStr}/${totalStr}) ở #${roomName}!`,
+        );
+        chatBody = `${prefix}🕵️‍♂️ Camera ví bánh quy bắt quả tang! Bài "${prev.title}" (mới phát ${elapsedStr}/${totalStr}) vừa bị skip ngang — @${s.displayName} vừa hụt đúng ${this.skipPrice} 🍪 ngay giây đó nha! 🚓🍪👀`;
+        mentions = [{ memberId: s.memberId, displayName: s.displayName }];
+      } else if (finalSuspects.length > 1) {
+        const namesList = finalSuspects
+          .map((s) => `@${s.displayName}`)
+          .join(', ');
+        this.addLog(
+          'detective',
+          `🕵️‍♂️ Bài "${prev.title}" (${elapsedStr}/${totalStr}) bị skip ở #${roomName}! Nghi phạm Top 10: ${finalSuspects.map((s) => s.displayName).join(', ')}`,
+        );
+        chatBody = `${prefix}🕵️‍♂️ Bài "${prev.title}" (${elapsedStr}/${totalStr}) vừa bị skip ngang! Camera ví bánh quy khoanh vùng nghi phạm vừa chi ${this.skipPrice} 🍪: ${namesList} 👀🍪`;
+        mentions = finalSuspects.map((s) => ({
+          memberId: s.memberId,
+          displayName: s.displayName,
+        }));
+      } else {
+        this.addLog(
+          'detective',
+          `🕵️‍♂️ Bài "${prev.title}" (${elapsedStr}/${totalStr}) vừa bị skip ở #${roomName} — không thấy biến động trong Top 10 (có thể ngoài Top 10 hoặc ${prev.addedByName || 'chính chủ'} tự hủy 0 🍪).`,
+        );
+        if (!cfg.npcSkipDetectiveOnlyWhenSuspectFound) {
+          const selfHint = prev.addedByName
+            ? ` (hoặc chính chủ ${prev.addedByName} tự hủy 0 🍪)`
+            : '';
+          chatBody = `${prefix}🕵️‍♂️ Ơ kìa! Bài "${prev.title}" (mới phát ${elapsedStr}/${totalStr}) vừa bị ai đó skip ngang! Thủ phạm không nằm trong Top 10 đại gia${selfHint} nên tẩu thoát khỏi camera rồi! 🏃💨`;
+        }
+      }
+
+      if (cfg.npcSkipDetectiveAnnounceChat && chatBody && this.roomChatPoster) {
+        try {
+          await this.roomChatPoster(roomId, chatBody, mentions);
+        } catch (err) {
+          this.addLog(
+            'warning',
+            `Không thể nhắn bóc phốt skip lên #${roomName}: ${this.errMsg(err)}`,
+          );
+        }
+      }
+    } catch (err) {
+      this.logger.warn(`Skip detective check failed: ${this.errMsg(err)}`);
+    }
+  }
+
+  private buildTrackedMusic(
+    roomId: string,
+    roomName: string,
+    raw: SimapRoomMusicState,
+  ): TrackedRoomMusic {
+    const queue = raw.queue || [];
+    const head = queue[0] || null;
+    const track = raw.track || head?.track || null;
+    return {
+      roomId,
+      roomName,
+      status: raw.status,
+      queueItemId: head?.id || null,
+      trackId: track?.id || null,
+      title: track?.title || '',
+      artist: track?.artist ?? null,
+      durationMs: track?.durationMs || 0,
+      startedAtMs: raw.startedAtMs || 0,
+      addedByMemberId: head?.addedBy?.memberId || null,
+      addedByName: head?.addedBy?.name || null,
+      queueItemIds: new Set(queue.map((q) => q.id)),
+    };
+  }
+
+  private async captureRankingBaseline(): Promise<void> {
+    if (!this.simapService.getTokenStatus().valid) return;
+    try {
+      const [spendersRes, richestRes] = await Promise.all([
+        this.simapService.getPointsRanking('spenders').catch(() => null),
+        this.simapService.getPointsRanking('richest').catch(() => null),
+      ]);
+      if (spendersRes?.items) {
+        this.spendersSnapshot = new Map(
+          spendersRes.items.map((it) => [
+            it.memberId,
+            { displayName: it.displayName, points: it.points },
+          ]),
+        );
+      }
+      if (richestRes?.items) {
+        this.richestSnapshot = new Map(
+          richestRes.items.map((it) => [
+            it.memberId,
+            { displayName: it.displayName, points: it.points },
+          ]),
+        );
+      }
+      this.rankingSeeded = true;
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  private async refreshRankingBaselineIfPlaying(): Promise<void> {
+    if (!this.simapService.getTokenStatus().valid) return;
+    const cfg = this.configService.get();
+    if (!cfg.npcSkipDetectiveEnabled) return;
+    if (this.musicSyncing.size > 0) return;
+
+    let anyPlaying = false;
+    for (const st of this.roomMusicState.values()) {
+      if (st.status === 'playing') {
+        anyPlaying = true;
+        break;
+      }
+    }
+    if (!anyPlaying) return;
+    await this.captureRankingBaseline();
+  }
+
+  private formatMs(ms: number): string {
+    const safeSec = Math.max(0, Math.floor(ms / 1000));
+    const min = Math.floor(safeSec / 60);
+    const sec = safeSec % 60;
+    return `${min}:${String(sec).padStart(2, '0')}`;
   }
 
   /**

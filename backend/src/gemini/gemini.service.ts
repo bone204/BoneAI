@@ -22,6 +22,13 @@ export interface GeminiGenerateParams {
   triggerAuthor: string;
   triggerBody: string;
   triggerImage?: { mimeType: string; base64: string } | null;
+  contextImage?: {
+    authorName: string;
+    mimeType: string;
+    base64: string;
+    createdAt?: string;
+  } | null;
+  botRuntimeInfo?: string;
   willPrefixMention?: boolean;
   source?: GeminiCallSource;
   temperature: number;
@@ -314,12 +321,18 @@ export class GeminiService {
 
     const userPrompt = [
       `Phòng chat hiện tại: "${params.roomName}". Tên hiển thị của bạn trên Simap: "${params.botDisplayName}".`,
+      params.botRuntimeInfo
+        ? `Thông tin trạng thái thực tế của BoneAI lúc này (CHỈ dùng nếu người hỏi hỏi về bot / collect data / kéo búa bao / skip nhạc): ${params.botRuntimeInfo}`
+        : '',
       `\n>>> TIN NHẮN MỚI CẦN TRẢ LỜI từ "${params.triggerAuthor}":\n${params.triggerBody || '(Gửi kèm một hình ảnh)'}`,
       params.triggerImage
         ? 'Người gửi có đính kèm hình ảnh bên dưới. Hãy quan sát nội dung bức ảnh và phản hồi thật tự nhiên, thú vị!'
         : '',
+      !params.triggerImage && params.contextImage
+        ? `Trong lịch sử gần đây có 1 hình ảnh do "${params.contextImage.authorName}" gửi (${formatAgo(params.contextImage.createdAt) || 'gần đây'}) được đính kèm bên dưới. CHỈ mô tả/nhắc tới bức ảnh này nếu tin nhắn mới thực sự nói về ảnh đó; nếu câu hỏi mới không liên quan đến ảnh thì bỏ qua ảnh.`
+        : '',
       transcript
-        ? `\n--- LỊCH SỬ PHÒNG CHAT GẦN ĐÂY (dùng ngay nếu tin nhắn mới nhắc tới chuyện/người phía trên như "giải thích", "dịch", "ý gì", "tóm tắt"; bỏ qua nếu tin nhắn mới hỏi một chủ đề hoàn toàn độc lập) ---\n${transcript}`
+        ? `\n--- LỊCH SỬ PHÒNG CHAT GẦN ĐÂY (CHỈ tham khảo nếu tin nhắn mới thực sự nối tiếp câu chuyện/ảnh phía trên; TUYỆT ĐỐI KHÔNG tự ý vơ chuyện cũ không liên quan ra khoe) ---\n${transcript}`
         : '',
       params.willPrefixMention
         ? `\nLƯU Ý: Hệ thống sẽ tự thêm "@${params.triggerAuthor} " ở đầu câu trả lời rồi, nên KHÔNG viết lại tên "${params.triggerAuthor}" hay "@${params.triggerAuthor}" ở đầu câu nữa (vào thẳng nội dung trả lời).`
@@ -338,6 +351,13 @@ export class GeminiService {
         inlineData: {
           mimeType: params.triggerImage.mimeType,
           data: params.triggerImage.base64,
+        },
+      });
+    } else if (params.contextImage?.base64) {
+      parts.push({
+        inlineData: {
+          mimeType: params.contextImage.mimeType,
+          data: params.contextImage.base64,
         },
       });
     }
