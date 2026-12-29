@@ -57,14 +57,19 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
   private lastError: string | null = null;
 
   private readonly submittedRounds = new Set<string>();
-  private readonly recordedEndedBattles = new Set<string>();
   private readonly logs: RpsLogEntry[] = [];
   private readonly brain = new RpsBrain();
+  private backfilled = false;
 
-  private wins = 0;
-  private losses = 0;
-  private draws = 0;
-  private netCookies = 0;
+  private isBattleActive(battle: SimapBattle | null | undefined): boolean {
+    return Boolean(battle && (battle.status === 'open' || battle.status === 'running'));
+  }
+
+  private isBattleFinished(battle: SimapBattle | null | undefined): boolean {
+    return Boolean(
+      battle && (battle.status === 'finished' || battle.status === 'ended'),
+    );
+  }
 
   constructor(
     private readonly configService: AppConfigService,
@@ -72,6 +77,11 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
+    // Backfill any historical matches from rps-history.json once on startup
+    setTimeout(() => {
+      void this.backfillRecordedMatches();
+    }, 3_000);
+
     // Lightweight scheduler checks every 10s (handles auto-play AND passive spectator data collection)
     this.schedulerTimer = setInterval(() => {
       void this.tick(false);
@@ -80,7 +90,7 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
 
     // Fast loop (1.5s) ONLY active when currently inside an open/running battle
     this.activePollTimer = setInterval(() => {
-      if (this.activeBattle && this.activeBattle.status !== 'ended') {
+      if (this.isBattleActive(this.activeBattle)) {
         void this.processActiveBattle();
       }
     }, 1_500);
@@ -104,7 +114,7 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
     const cfg = this.configService.get();
     void this.collectSpectatorData();
     if (!cfg.rpsEnabled && !this.activeBattle) return;
-    if (this.activeBattle && this.activeBattle.status !== 'ended') {
+    if (this.isBattleActive(this.activeBattle)) {
       void this.processActiveBattle();
     } else if (cfg.rpsEnabled) {
       void this.tick(false);
@@ -114,12 +124,18 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
   async refreshState(): Promise<RpsStatusSnapshot> {
     if (this.simapService.getTokenStatus().valid) {
       try {
+        if (!this.backfilled) {
+          await this.backfillRecordedMatches();
+        }
         const mine = await this.simapService.getMyBattleState();
+        await this.finalizePreviousBattleIfCleared(mine.battle);
         this.lastMyState = mine;
         this.activeBattle = mine.battle;
         this.lastError = null;
-        if (mine.battle?.status === 'ended') {
-          this.recordBattleEnd(mine.battle);
+        if (this.isBattleActive(mine.battle)) {
+          this.lastTrackedBattleId = mine.battle!.id;
+        } else if (this.isBattleFinished(mine.battle)) {
+          this.recordBattleEnd(mine.battle!);
         }
       } catch (err) {
         this.lastError = this.errMsg(err);
@@ -149,9 +165,7 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
 
     return {
       enabled: cfg.rpsEnabled,
-      inBattle: Boolean(
-        this.activeBattle && this.activeBattle.status !== 'ended',
-      ),
+      inBattle: this.isBattleActive(this.activeBattle),
       serverEnabled: this.lastMyState ? this.lastMyState.enabled : null,
       balance: this.lastMyState?.balance ?? null,
       maxStake: this.lastMyState?.maxStake ?? null,
@@ -160,13 +174,7 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
       activeBattle: this.activeBattle,
       nextAutoCheckAt,
       lastError: this.lastError,
-      stats: {
-        wins: this.wins,
-        losses: this.losses,
-        draws: this.draws,
-        matchesPlayed: this.wins + this.losses + this.draws,
-        netCookies: this.netCookies,
-      },
+      stats: this.brain.getMatchStats(),
       opponentInsights: this.brain.getOpponentInsights(),
       logs: [...this.logs],
     };
@@ -248,8 +256,8 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
       await this.finalizePreviousBattleIfCleared(mine.battle);
       this.lastMyState = mine;
       this.activeBattle = mine.battle;
-      if (mine.battle && mine.battle.status !== 'ended') {
-        this.lastTrackedBattleId = mine.battle.id;
+      if (this.isBattleActive(mine.battle)) {
+        this.lastTrackedBattleId = mine.battle!.id;
       }
       this.lastError = null;
 
@@ -267,13 +275,13 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
       }
 
       // If we are already in a battle, handle its rounds!
-      if (mine.battle && mine.battle.status !== 'ended') {
-        await this.handleBattleObject(mine.battle, mine.serverNow);
+      if (this.isBattleActive(mine.battle)) {
+        await this.handleBattleObject(mine.battle!, mine.serverNow);
         return;
       }
 
-      if (mine.battle && mine.battle.status === 'ended') {
-        this.recordBattleEnd(mine.battle);
+      if (this.isBattleFinished(mine.battle)) {
+        this.recordBattleEnd(mine.battle!);
       }
 
       // Check balance & daily limits before opening/joining
@@ -447,13 +455,14 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
       this.activeBattle = mine.battle;
 
       if (!mine.battle) return;
-      this.lastTrackedBattleId = mine.battle.id;
-      if (mine.battle.status === 'ended') {
+      if (this.isBattleFinished(mine.battle)) {
         this.recordBattleEnd(mine.battle);
         this.lastOpenActionAt = Date.now();
         return;
       }
+      if (!this.isBattleActive(mine.battle)) return;
 
+      this.lastTrackedBattleId = mine.battle.id;
       await this.handleBattleObject(mine.battle, mine.serverNow);
     } catch (err) {
       this.lastError = this.errMsg(err);
@@ -687,6 +696,27 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  private async backfillRecordedMatches(): Promise<void> {
+    if (this.backfilled) return;
+    if (!this.simapService.getTokenStatus().valid) return;
+    this.backfilled = true;
+
+    const missingIds = this.brain.getUnrecordedPlayedBattleIds();
+    for (const id of missingIds.slice(-30)) {
+      try {
+        const detail = await this.simapService.getBattleById(id);
+        if (detail?.battle) {
+          this.syncPastRoundsToBrain(detail.battle);
+          if (this.isBattleFinished(detail.battle)) {
+            this.recordBattleEnd(detail.battle, true);
+          }
+        }
+      } catch {
+        // Ignore expired/inaccessible historical battles
+      }
+    }
+  }
+
   /**
    * When Simap finishes a battle, /api/pet-battles/me immediately clears `battle` to null.
    * Fetch the completed battle by ID so we record the final round & exact W/L/D + net cookies!
@@ -700,12 +730,12 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
     const finishedId = this.lastTrackedBattleId;
     this.lastTrackedBattleId = null;
 
-    if (this.recordedEndedBattles.has(finishedId)) return;
+    if (this.brain.hasMatchResult(finishedId)) return;
     try {
       const detail = await this.simapService.getBattleById(finishedId);
       if (detail?.battle) {
         this.syncPastRoundsToBrain(detail.battle);
-        if (detail.battle.status === 'ended') {
+        if (this.isBattleFinished(detail.battle)) {
           this.recordBattleEnd(detail.battle);
         }
       }
@@ -767,30 +797,32 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private recordBattleEnd(battle: SimapBattle): void {
+  private recordBattleEnd(battle: SimapBattle, silent = false): void {
     this.syncPastRoundsToBrain(battle);
-    if (this.recordedEndedBattles.has(battle.id)) return;
-    this.recordedEndedBattles.add(battle.id);
-    if (this.recordedEndedBattles.size > 200) {
-      const first = this.recordedEndedBattles.values().next().value;
-      if (first) this.recordedEndedBattles.delete(first);
-    }
+    if (battle.you === 'spectator') return;
+    if (this.brain.hasMatchResult(battle.id)) return;
 
-    const oppName =
-      battle.you === 'challenger'
-        ? battle.opponent?.name || 'đối thủ'
-        : battle.challenger.name;
-
+    const oppFighter =
+      battle.you === 'challenger' ? battle.opponent : battle.challenger;
+    const oppId = oppFighter?.memberId || 'unknown';
+    const oppName = oppFighter?.name || 'đối thủ';
     const stake = battle.stake ?? 0;
     const winner = battle.result?.winner;
-    const outcome = battle.result?.outcome;
+    const outcomeRaw = battle.result?.outcome;
 
-    if (
-      outcome === 'draw' ||
-      outcome === 'tie' ||
-      winner === null ||
-      winner === undefined
-    ) {
+    let outcome: 'win' | 'lose' | 'draw' = 'draw';
+    let netCookies = 0;
+
+    if (winner === battle.you) {
+      outcome = 'win';
+      netCookies =
+        typeof battle.cookies === 'number' && battle.cookies > 0
+          ? battle.cookies
+          : stake;
+    } else if (winner && winner !== battle.you) {
+      outcome = 'lose';
+      netCookies = -stake;
+    } else if (outcomeRaw !== 'draw' && outcomeRaw !== 'tie') {
       const myHp =
         battle.you === 'challenger'
           ? battle.challenger.hp
@@ -799,30 +831,33 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
         battle.you === 'challenger'
           ? (battle.opponent?.hp ?? 0)
           : battle.challenger.hp;
-
       if (myHp > oppHp) {
-        this.wins++;
-        this.netCookies += stake;
-        this.addLog('win', `🏆 THẮNG ${oppName} (+${stake} 🍪)!`);
+        outcome = 'win';
+        netCookies = stake;
       } else if (myHp < oppHp) {
-        this.losses++;
-        this.netCookies -= stake;
-        this.addLog('lose', `😢 THUA ${oppName} (-${stake} 🍪).`);
-      } else {
-        this.draws++;
-        this.addLog('draw', `🤝 HÒA hoặc hủy trận với ${oppName}.`);
+        outcome = 'lose';
+        netCookies = -stake;
       }
-      return;
     }
 
-    if (winner === battle.you) {
-      this.wins++;
-      this.netCookies += stake;
-      this.addLog('win', `🏆 THẮNG ${oppName} (+${stake} 🍪)!`);
-    } else {
-      this.losses++;
-      this.netCookies -= stake;
+    const inserted = this.brain.recordMatchResult({
+      battleId: battle.id,
+      opponentId: oppId,
+      opponentName: oppName,
+      outcome,
+      stake,
+      netCookies,
+      endedAt: battle.result?.endedAt || new Date().toISOString(),
+    });
+
+    if (!inserted || silent) return;
+
+    if (outcome === 'win') {
+      this.addLog('win', `🏆 THẮNG ${oppName} (+${netCookies} 🍪)!`);
+    } else if (outcome === 'lose') {
       this.addLog('lose', `😢 THUA ${oppName} (-${stake} 🍪).`);
+    } else {
+      this.addLog('draw', `🤝 HÒA với ${oppName}.`);
     }
   }
 

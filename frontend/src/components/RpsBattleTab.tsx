@@ -303,7 +303,8 @@ export default function RpsBattleTab({
       )}
 
       {/* Active Match Banner */}
-      {activeBattle && activeBattle.status !== 'ended' && (
+      {activeBattle &&
+        (activeBattle.status === 'open' || activeBattle.status === 'running') && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 font-semibold text-amber-200">

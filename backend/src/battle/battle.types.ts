@@ -39,9 +39,11 @@ export interface SimapBattleRound {
 export interface SimapBattle {
   id: string;
   roomId: string;
-  status: 'open' | 'running' | 'ended';
+  status: 'open' | 'running' | 'finished' | 'ended' | 'cancelled' | 'expired';
   you: 'challenger' | 'opponent' | 'spectator';
   stake: number | null;
+  pot?: number | null;
+  cookies?: number | null;
   expiresAt: string | null;
   challenger: SimapBattleFighter;
   opponent: SimapBattleFighter | null;

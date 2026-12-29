@@ -135,7 +135,7 @@ export interface RpsLogEntry {
 export interface RpsBattleSummary {
   id: string;
   roomId: string;
-  status: 'open' | 'running' | 'ended';
+  status: 'open' | 'running' | 'finished' | 'ended' | 'cancelled' | 'expired';
   you: 'challenger' | 'opponent' | 'spectator';
   stake: number | null;
   challenger: { memberId: string; name: string; hp: number };

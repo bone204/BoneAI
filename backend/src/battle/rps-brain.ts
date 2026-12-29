@@ -55,9 +55,20 @@ interface OpponentProfile {
   updatedAt: number;
 }
 
+export interface RecordedMatchResult {
+  battleId: string;
+  opponentId: string;
+  opponentName: string;
+  outcome: 'win' | 'lose' | 'draw';
+  stake: number;
+  netCookies: number;
+  endedAt: string;
+}
+
 interface PersistedRpsDb {
   version: 1;
   opponents: Record<string, OpponentProfile>;
+  matches?: Record<string, RecordedMatchResult>;
 }
 
 type ProbDist = [number, number, number]; // [attack, guard, special]
@@ -131,13 +142,68 @@ export class RpsBrain {
         const raw = fs.readFileSync(this.dbPath, 'utf8');
         const parsed = JSON.parse(raw) as PersistedRpsDb;
         if (parsed && typeof parsed.opponents === 'object') {
+          if (!parsed.matches || typeof parsed.matches !== 'object') {
+            parsed.matches = {};
+          }
           return parsed;
         }
       }
     } catch (err) {
       this.logger.warn(`Could not load rps-history.json: ${String(err)}`);
     }
-    return { version: 1, opponents: {} };
+    return { version: 1, opponents: {}, matches: {} };
+  }
+
+  hasMatchResult(battleId: string): boolean {
+    return Boolean(this.db.matches?.[battleId]);
+  }
+
+  recordMatchResult(entry: RecordedMatchResult): boolean {
+    if (!this.db.matches) this.db.matches = {};
+    if (this.db.matches[entry.battleId]) return false;
+    this.db.matches[entry.battleId] = entry;
+    this.saveDb();
+    return true;
+  }
+
+  getMatchStats(): {
+    wins: number;
+    losses: number;
+    draws: number;
+    matchesPlayed: number;
+    netCookies: number;
+  } {
+    let wins = 0;
+    let losses = 0;
+    let draws = 0;
+    let netCookies = 0;
+    for (const m of Object.values(this.db.matches || {})) {
+      if (m.outcome === 'win') wins++;
+      else if (m.outcome === 'lose') losses++;
+      else draws++;
+      netCookies += m.netCookies || 0;
+    }
+    return {
+      wins,
+      losses,
+      draws,
+      matchesPlayed: wins + losses + draws,
+      netCookies,
+    };
+  }
+
+  getUnrecordedPlayedBattleIds(): string[] {
+    const ids = new Set<string>();
+    for (const opp of Object.values(this.db.opponents)) {
+      for (const r of opp.rounds) {
+        if (r.spectated) continue;
+        const battleId = r.key.split(':')[0];
+        if (battleId && !this.hasMatchResult(battleId)) {
+          ids.add(battleId);
+        }
+      }
+    }
+    return Array.from(ids);
   }
 
   private saveDb(): void {
