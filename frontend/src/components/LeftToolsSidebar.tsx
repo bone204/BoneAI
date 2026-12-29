@@ -18,6 +18,7 @@ import {
   Save,
   Send,
   Sliders,
+  SmilePlus,
   Sparkles,
   Swords,
   Trash2,
@@ -35,8 +36,9 @@ import {
 import SimapConnectBox from './SimapConnectBox';
 import RpsBattleTab from './RpsBattleTab';
 import TokenUsageTab from './TokenUsageTab';
+import WorldNpcKudosTab from './WorldNpcKudosTab';
 
-type ToolTab = 'rooms' | 'rules' | 'rps' | 'tokens' | 'ai';
+type ToolTab = 'rooms' | 'rules' | 'rps' | 'world' | 'tokens' | 'ai';
 
 interface Props {
   config: PublicBotConfig;
@@ -292,15 +294,16 @@ export default function LeftToolsSidebar({
 
       {/* 2. All Other Tools Grouped Inside Left Panel */}
       <div className="flex flex-1 flex-col rounded-2xl border border-zinc-800 bg-zinc-900/70 shadow-xl overflow-hidden">
-        {/* Compact Tool Tabs */}
-        <div className="grid grid-cols-5 border-b border-zinc-800 bg-zinc-950/60 p-1.5 gap-1">
+        {/* Compact Tool Tabs (2 neat rows of 3) */}
+        <div className="grid grid-cols-3 border-b border-zinc-800 bg-zinc-950/60 p-1.5 gap-1">
           {(
             [
               { key: 'rooms', label: 'Phòng', icon: DoorOpen },
               { key: 'rules', label: 'Luật', icon: Sliders },
-              { key: 'rps', label: 'RPS', icon: Swords },
-              { key: 'tokens', label: 'Token', icon: BarChart3 },
-              { key: 'ai', label: 'AI/Log', icon: Sparkles },
+              { key: 'rps', label: 'Solo RPS', icon: Swords },
+              { key: 'world', label: 'NPC & Kudos', icon: SmilePlus },
+              { key: 'tokens', label: 'Token AI', icon: BarChart3 },
+              { key: 'ai', label: 'AI & Log', icon: Sparkles },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -749,7 +752,18 @@ export default function LeftToolsSidebar({
             />
           )}
 
-          {/* TAB 4: AI API TOKEN USAGE & QUOTA */}
+          {/* TAB 4: PIXEL NPC & FREE KUDOS */}
+          {toolTab === 'world' && (
+            <WorldNpcKudosTab
+              config={config}
+              rooms={rooms}
+              selectedRoomId={selectedRoomId}
+              simapConnected={Boolean(status?.simapConnected)}
+              onUpdated={onUpdated}
+            />
+          )}
+
+          {/* TAB 5: AI API TOKEN USAGE & QUOTA */}
           {toolTab === 'tokens' && <TokenUsageTab />}
 
           {/* TAB 5: GEMINI CONFIG, PLAYGROUND & REALTIME LOG */}

@@ -293,24 +293,38 @@ export class GeminiService {
       params.model.replace(/^models\//, '').trim() || 'gemini-3.5-flash-lite';
     const url = `${this.baseUrl}/models/${encodeURIComponent(modelId)}:generateContent`;
 
+    const nowMs = Date.now();
+    const formatAgo = (iso?: string): string => {
+      if (!iso) return '';
+      const diffSec = Math.max(0, Math.round((nowMs - Date.parse(iso)) / 1000));
+      if (Number.isNaN(diffSec)) return '';
+      if (diffSec < 20) return 'vừa xong';
+      if (diffSec < 60) return `${diffSec}s trước`;
+      const mins = Math.round(diffSec / 60);
+      return `${mins}p trước`;
+    };
+
     const transcript = params.history
-      .map((m) => `${m.isBot ? `[${m.authorName} (bạn)]` : `[${m.authorName}]`}: ${m.body}`)
+      .map((m) => {
+        const ago = formatAgo(m.createdAt);
+        const tag = m.isBot ? `${m.authorName} (bạn)` : m.authorName;
+        return `${ago ? `[${ago}] ` : ''}[${tag}]: ${m.body}`;
+      })
       .join('\n');
 
     const userPrompt = [
-      `Phòng chat hiện tại: "${params.roomName}".`,
-      `Tên hiển thị của bạn trong Simap: "${params.botDisplayName}".`,
-      transcript
-        ? `\nLịch sử trao đổi gần đây (CHỈ tham khảo nếu tin nhắn mới thực sự nhắc tiếp đến nó; TUYỆT ĐỐI KHÔNG cố lồng ghép chủ đề cũ không liên quan):\n${transcript}`
-        : '',
-      `\nTin nhắn mới cần trả lời từ "${params.triggerAuthor}":\n${params.triggerBody || '(Gửi kèm một hình ảnh)'}`,
+      `Phòng chat hiện tại: "${params.roomName}". Tên hiển thị của bạn trên Simap: "${params.botDisplayName}".`,
+      `\n>>> TIN NHẮN MỚI CẦN TRẢ LỜI từ "${params.triggerAuthor}":\n${params.triggerBody || '(Gửi kèm một hình ảnh)'}`,
       params.triggerImage
         ? 'Người gửi có đính kèm hình ảnh bên dưới. Hãy quan sát nội dung bức ảnh và phản hồi thật tự nhiên, thú vị!'
         : '',
-      params.willPrefixMention
-        ? `LƯU Ý QUAN TRỌNG: Hệ thống sẽ tự thêm "@${params.triggerAuthor} " ở đầu câu trả lời rồi, nên KHÔNG viết lại tên "${params.triggerAuthor}" hay "@${params.triggerAuthor}" ở đầu câu nữa (vào thẳng nội dung trả lời luôn).`
+      transcript
+        ? `\n--- LỊCH SỬ PHÒNG CHAT GẦN ĐÂY (dùng ngay nếu tin nhắn mới nhắc tới chuyện/người phía trên như "giải thích", "dịch", "ý gì", "tóm tắt"; bỏ qua nếu tin nhắn mới hỏi một chủ đề hoàn toàn độc lập) ---\n${transcript}`
         : '',
-      `\nHãy tập trung trả lời ĐÚNG trọng tâm tin nhắn mới nhất của "${params.triggerAuthor}" một cách tự nhiên, duyên dáng, sinh động (có thể dùng emoji/icon hợp ngữ cảnh và chia dòng gọn gàng nếu dài, không thêm tiền tố tên của bạn ở đầu, độ dài tối đa khoảng ${params.maxReplyLength} ký tự).`,
+      params.willPrefixMention
+        ? `\nLƯU Ý: Hệ thống sẽ tự thêm "@${params.triggerAuthor} " ở đầu câu trả lời rồi, nên KHÔNG viết lại tên "${params.triggerAuthor}" hay "@${params.triggerAuthor}" ở đầu câu nữa (vào thẳng nội dung trả lời).`
+        : '',
+      `\nHãy viết câu trả lời tự nhiên, chuẩn tiếng Việt, sắc bén và đúng trọng tâm (tối đa khoảng ${params.maxReplyLength} ký tự).`,
     ]
       .filter(Boolean)
       .join('\n');

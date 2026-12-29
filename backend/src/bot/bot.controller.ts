@@ -18,6 +18,8 @@ import { map, Observable } from 'rxjs';
 import { AppConfigService, UpdateBotConfigDto } from '../config/config.service';
 import { BattleService } from '../battle/battle.service';
 import { GeminiService } from '../gemini/gemini.service';
+import { WorldService } from '../world/world.service';
+import { SimapEmoteKey } from '../world/world.types';
 import { BotService } from './bot.service';
 
 @Controller('api/bot')
@@ -27,6 +29,7 @@ export class BotController {
     private readonly configService: AppConfigService,
     private readonly battleService: BattleService,
     private readonly geminiService: GeminiService,
+    private readonly worldService: WorldService,
   ) {}
 
   @Get('status')
@@ -206,6 +209,64 @@ export class BotController {
   @Delete('rps/logs')
   clearRpsLogs() {
     this.battleService.clearLogs();
+    return { ok: true };
+  }
+
+  // --- World NPC & Free Kudos Endpoints ---
+
+  @Get('world/status')
+  getWorldStatus(@Query('refresh') refresh?: string) {
+    if (refresh === '1' || refresh === 'true') {
+      return this.worldService.refreshState();
+    }
+    return this.worldService.getStatus();
+  }
+
+  @Post('world/emote')
+  sendEmote(@Body() body: { roomId?: string; emote?: SimapEmoteKey }) {
+    if (!body?.roomId || !body?.emote) {
+      throw new BadRequestException('Thiếu roomId hoặc emote.');
+    }
+    return this.worldService.sendManualEmote(body.roomId, body.emote);
+  }
+
+  @Post('world/status-bubble')
+  setStatusBubble(@Body() body: { status?: string | null }) {
+    return this.worldService.updateStatusBubble(body?.status ?? null);
+  }
+
+  @Post('world/rotate-outfit')
+  rotateOutfit() {
+    return this.worldService.rotateOutfitNow();
+  }
+
+  @Post('world/kudos/send')
+  sendKudos(
+    @Body()
+    body: {
+      memberId?: string;
+      displayName?: string;
+      reason?: string;
+    },
+  ) {
+    if (!body?.memberId) {
+      throw new BadRequestException('Thiếu memberId người nhận kudos.');
+    }
+    return this.worldService.sendManualKudos(
+      body.memberId,
+      body.displayName || 'đồng nghiệp',
+      body.reason,
+    );
+  }
+
+  @Post('world/kudos/distribute')
+  distributeKudos() {
+    return this.worldService.distributeKudosNow();
+  }
+
+  @Delete('world/logs')
+  clearWorldLogs() {
+    this.worldService.clearLogs();
     return { ok: true };
   }
 }

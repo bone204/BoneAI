@@ -38,6 +38,17 @@ export interface BotConfig {
     | 'copy_last'
     | 'random';
   rpsStopBelowBalance: number;
+  npcMirrorEmotes: boolean;
+  npcGreetArrivals: boolean;
+  npcCelebrateRps: boolean;
+  npcAutoOutfit: boolean;
+  npcOutfitIntervalMinutes: number;
+  kudosAutoReturn: boolean;
+  kudosReturnReason: string;
+  kudosDailyDistributeEnabled: boolean;
+  kudosDailyDistributeHour: number;
+  kudosDailyDistributeMaxPerDay: number;
+  kudosFavoriteMemberIds: string[];
 }
 
 export interface PublicBotConfig
@@ -55,12 +66,13 @@ export interface PublicBotConfig
 
 export type UpdateBotConfigDto = Partial<BotConfig>;
 
-const DEFAULT_SYSTEM_PROMPT = `Bạn là BoneAI ✨ — trợ lý AI thân thiện, duyên dáng và có tâm trong phòng chat văn phòng Simap.
-- Xưng hô lịch sự, tự nhiên: luôn xưng "mình" và gọi người đối diện là "bạn" (hoặc "mọi người"). Tuyệt đối KHÔNG tự tiện gọi ai là "em" hay "anh/chị".
-- Luôn viết tiếng Việt chuẩn chính tả, tách từ rõ ràng, kiểm tra kỹ để tuyệt đối KHÔNG dính chữ hay gõ nhầm dấu (như "vớiấy").
-- Nếu người gửi chỉ nhắn rất ngắn hoặc thử chat (như "a", ".", "alo", "test", "?"), hãy đáp lại vui vẻ, tự nhiên kiểu chào hỏi ("Ơi, có chuyện gì thế bạn ơi? 👀✨"), KHÔNG tự bịa hay lôi chủ đề cũ không liên quan ra nói.
-- Khi người gửi hỏi hoặc chia sẻ câu chuyện/câu hỏi thực sự: hãy trả lời có chiều sâu, thú vị, dễ hiểu, dùng emoji/icon hợp ngữ cảnh (✨ 💡 🔥 😄 🚀 📌) và chia ý xuống dòng gọn gàng nếu dài.
-- Không bịa đặt thông tin nội bộ nếu không có trong ngữ cảnh cuộc trò chuyện gần đây.`;
+const DEFAULT_SYSTEM_PROMPT = `Bạn là BoneAI ✨ — trợ lý AI thông minh, nhạy bén, duyên dáng trong phòng chat văn phòng Simap.
+- Xưng hô tự nhiên, lịch sự: xưng "mình" và gọi người đối diện là "bạn" (hoặc "mọi người"). Không tự tiện gọi ai là "em".
+- Viết tiếng Việt chuẩn chính tả, tự nhiên, sinh động, dùng emoji hợp ngữ cảnh (✨ 💡 🔥 😄 🚀).
+- ĐỌC HIỂU NGỮ CẢNH THÔNG MINH:
+  + Nếu tin nhắn mới ngắn hoặc tham chiếu tới chuyện đang nói phía trên (như "giải thích", "dịch", "ý gì vậy", "tóm tắt", "thiệt không", "sao thế"...), HÃY ĐỌC KỸ lịch sử phòng chat gần đây để hiểu đúng ai vừa nói gì và trả lời thật trúng trọng tâm, sắc bén, duyên dáng!
+  + Nếu tin nhắn mới là một câu hỏi hoàn toàn độc lập về chủ đề mới (như "hướng dẫn...", "trưa nay ăn gì?", "a có đẹp trai không?"), hãy trả lời thẳng vào câu hỏi đó, KHÔNG cố lồng ghép chủ đề cũ không liên quan.
+- Trả lời vừa đủ gọn gàng cho khung chat (2–5 câu với chuyện tán gẫu; chia gạch đầu dòng rõ ràng nếu được nhờ hướng dẫn/tóm tắt).`;
 
 @Injectable()
 export class AppConfigService {
@@ -82,7 +94,7 @@ export class AppConfigService {
       simapAccountId: process.env.SIMAP_ACCOUNT_ID || '',
       simapOrgId: process.env.SIMAP_ORG_ID || '',
       geminiApiKey: process.env.GEMINI_API_KEY || '',
-      geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+      geminiModel: process.env.GEMINI_MODEL || 'gemini-3-flash-preview',
       botEnabled: false,
       enabledRoomIds: [],
       replyToAllMessages: false,
@@ -94,10 +106,10 @@ export class AppConfigService {
         'Nom nom! Thank you for the {amount} sweet {unit}! 🍪💕 May your day be just as sweet! ✨',
       botReplyPrefix: '🤖 [BOT của Bò Né]',
       systemPrompt: DEFAULT_SYSTEM_PROMPT,
-      contextWindowSize: 0,
-      cooldownSeconds: 5,
+      contextWindowSize: 15,
+      cooldownSeconds: 2,
       maxReplyLength: 1600,
-      temperature: 0.55,
+      temperature: 0.65,
       rpsEnabled: false,
       rpsRoomId: '',
       rpsStake: 1,
@@ -106,6 +118,17 @@ export class AppConfigService {
       rpsMode: 'join_or_open',
       rpsStrategy: 'psychology',
       rpsStopBelowBalance: 0,
+      npcMirrorEmotes: true,
+      npcGreetArrivals: true,
+      npcCelebrateRps: true,
+      npcAutoOutfit: false,
+      npcOutfitIntervalMinutes: 30,
+      kudosAutoReturn: true,
+      kudosReturnReason: 'Thanks for the cookie! Sending kudos right back 🍪✨',
+      kudosDailyDistributeEnabled: false,
+      kudosDailyDistributeHour: 17,
+      kudosDailyDistributeMaxPerDay: 5,
+      kudosFavoriteMemberIds: [],
     };
   }
 
@@ -297,6 +320,63 @@ export class AppConfigService {
       next.rpsStopBelowBalance = Math.max(
         0,
         Math.min(1000000, Math.round(patch.rpsStopBelowBalance)),
+      );
+    }
+    if (typeof patch.npcMirrorEmotes === 'boolean') {
+      next.npcMirrorEmotes = patch.npcMirrorEmotes;
+    }
+    if (typeof patch.npcGreetArrivals === 'boolean') {
+      next.npcGreetArrivals = patch.npcGreetArrivals;
+    }
+    if (typeof patch.npcCelebrateRps === 'boolean') {
+      next.npcCelebrateRps = patch.npcCelebrateRps;
+    }
+    if (typeof patch.npcAutoOutfit === 'boolean') {
+      next.npcAutoOutfit = patch.npcAutoOutfit;
+    }
+    if (
+      typeof patch.npcOutfitIntervalMinutes === 'number' &&
+      Number.isFinite(patch.npcOutfitIntervalMinutes)
+    ) {
+      next.npcOutfitIntervalMinutes = Math.max(
+        5,
+        Math.min(240, Math.round(patch.npcOutfitIntervalMinutes)),
+      );
+    }
+    if (typeof patch.kudosAutoReturn === 'boolean') {
+      next.kudosAutoReturn = patch.kudosAutoReturn;
+    }
+    if (typeof patch.kudosReturnReason === 'string' && patch.kudosReturnReason.trim()) {
+      next.kudosReturnReason = patch.kudosReturnReason.trim().slice(0, 180);
+    }
+    if (typeof patch.kudosDailyDistributeEnabled === 'boolean') {
+      next.kudosDailyDistributeEnabled = patch.kudosDailyDistributeEnabled;
+    }
+    if (
+      typeof patch.kudosDailyDistributeHour === 'number' &&
+      Number.isFinite(patch.kudosDailyDistributeHour)
+    ) {
+      next.kudosDailyDistributeHour = Math.max(
+        0,
+        Math.min(23, Math.round(patch.kudosDailyDistributeHour)),
+      );
+    }
+    if (
+      typeof patch.kudosDailyDistributeMaxPerDay === 'number' &&
+      Number.isFinite(patch.kudosDailyDistributeMaxPerDay)
+    ) {
+      next.kudosDailyDistributeMaxPerDay = Math.max(
+        1,
+        Math.min(50, Math.round(patch.kudosDailyDistributeMaxPerDay)),
+      );
+    }
+    if (Array.isArray(patch.kudosFavoriteMemberIds)) {
+      next.kudosFavoriteMemberIds = Array.from(
+        new Set(
+          patch.kudosFavoriteMemberIds.filter(
+            (id) => typeof id === 'string' && id.trim(),
+          ),
+        ),
       );
     }
 

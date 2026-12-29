@@ -15,6 +15,15 @@ import {
   SimapRoomBattleResponse,
   SimapSingleBattleResponse,
 } from '../battle/battle.types';
+import {
+  SimapEmoteKey,
+  SimapKudosBudget,
+  SimapLook,
+  SimapRoomEmotesResponse,
+  SimapRoomPositionsResponse,
+  SimapRoomPresenceResponse,
+  SimapWardrobeItem,
+} from '../world/world.types';
 
 interface DecodedJwtClaims {
   sub?: string;
@@ -451,6 +460,106 @@ export class SimapService {
         body: JSON.stringify({ round, move }),
       },
     );
+  }
+
+  // --- World / NPC / Emotes / Look / Kudos APIs ---
+
+  async getKudosBudget(): Promise<SimapKudosBudget> {
+    return this.apiRequest<SimapKudosBudget>('/api/kudos/budget', {
+      method: 'GET',
+    });
+  }
+
+  async sendKudos(params: {
+    memberId: string;
+    reason: string;
+    requestId: string;
+  }): Promise<unknown> {
+    return this.apiRequest<unknown>('/api/kudos', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+  }
+
+  async getRoomEmotes(roomId: string): Promise<SimapRoomEmotesResponse> {
+    return this.apiRequest<SimapRoomEmotesResponse>(
+      `/api/rooms/${encodeURIComponent(roomId)}/emotes`,
+      { method: 'GET' },
+    );
+  }
+
+  async sendRoomEmote(roomId: string, emote: SimapEmoteKey): Promise<unknown> {
+    return this.apiRequest<unknown>(
+      `/api/rooms/${encodeURIComponent(roomId)}/emote`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ emote }),
+      },
+    );
+  }
+
+  async getRoomPositions(roomId: string): Promise<SimapRoomPositionsResponse> {
+    return this.apiRequest<SimapRoomPositionsResponse>(
+      `/api/rooms/${encodeURIComponent(roomId)}/positions`,
+      { method: 'GET' },
+    );
+  }
+
+  async getRoomPresence(roomId: string): Promise<SimapRoomPresenceResponse> {
+    return this.apiRequest<SimapRoomPresenceResponse>(
+      `/api/rooms/${encodeURIComponent(roomId)}/presence`,
+      { method: 'GET' },
+    );
+  }
+
+  async setPresenceStatus(status: string | null): Promise<unknown> {
+    return this.apiRequest<unknown>('/api/me/presence/status', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+  }
+
+  async getMyLook(): Promise<{ look: SimapLook }> {
+    return this.apiRequest<{ look: SimapLook }>('/api/me/look', {
+      method: 'GET',
+    });
+  }
+
+  async saveMyLook(look: SimapLook): Promise<{ look: SimapLook }> {
+    return this.apiRequest<{ look: SimapLook }>('/api/me/look', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(look),
+    });
+  }
+
+  async getWardrobeUnlocks(): Promise<{ itemIds: string[] }> {
+    return this.apiRequest<{ itemIds: string[] }>('/api/me/wardrobe-unlocks', {
+      method: 'GET',
+    });
+  }
+
+  async getWardrobeItems(): Promise<SimapWardrobeItem[]> {
+    const data = await this.apiRequest<
+      | SimapWardrobeItem[]
+      | { items?: SimapWardrobeItem[] | Record<string, SimapWardrobeItem[]> }
+    >('/api/wardrobe-items', { method: 'GET' });
+    if (Array.isArray(data)) return data;
+    if (Array.isArray(data?.items)) return data.items;
+    if (data?.items && typeof data.items === 'object') {
+      const flat: SimapWardrobeItem[] = [];
+      for (const [slotKey, list] of Object.entries(data.items)) {
+        if (!Array.isArray(list)) continue;
+        for (const item of list) {
+          flat.push({ ...item, slot: item.slot || slotKey });
+        }
+      }
+      return flat;
+    }
+    return [];
   }
 
   /**

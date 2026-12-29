@@ -7,6 +7,7 @@ import {
 import * as crypto from 'node:crypto';
 import { AppConfigService } from '../config/config.service';
 import { SimapService } from '../simap/simap.service';
+import { WorldService } from '../world/world.service';
 import {
   RpsLogEntry,
   RpsMove,
@@ -74,6 +75,7 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly configService: AppConfigService,
     private readonly simapService: SimapService,
+    private readonly worldService: WorldService,
   ) {}
 
   onModuleInit(): void {
@@ -854,6 +856,8 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
 
     if (outcome === 'win') {
       this.addLog('win', `🏆 THẮNG ${oppName} (+${netCookies} 🍪)!`);
+      const stats = this.brain.getMatchStats();
+      void this.worldService.onRpsWin(battle.roomId, oppName, stats.wins);
     } else if (outcome === 'lose') {
       this.addLog('lose', `😢 THUA ${oppName} (-${stake} 🍪).`);
     } else {

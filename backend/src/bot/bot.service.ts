@@ -10,6 +10,7 @@ import { AppConfigService, UpdateBotConfigDto } from '../config/config.service';
 import { BattleService } from '../battle/battle.service';
 import { GeminiService } from '../gemini/gemini.service';
 import { SimapService } from '../simap/simap.service';
+import { WorldService } from '../world/world.service';
 import {
   SimapChatMessage,
   SimapMeResponse,
@@ -37,6 +38,8 @@ interface RoomWatcher {
   lastError: string | null;
   backoffAttempt: number;
   syncing: boolean;
+  pendingResync: boolean;
+  replyChain: Promise<void>;
 }
 
 export interface DashboardStreamEvent {
@@ -75,6 +78,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     private readonly simapService: SimapService,
     private readonly geminiService: GeminiService,
     private readonly battleService: BattleService,
+    private readonly worldService: WorldService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -193,6 +197,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       const me = await this.simapService.getMe();
       const rooms = await this.simapService.listRooms();
       this.simapMe = me;
+      if (me?.member?.id) this.worldService.setSelfMemberId(me.member.id);
       for (const room of rooms) {
         this.roomNames.set(room.id, room.name || room.code || room.id);
         this.roomsCache.set(room.id, room);
@@ -404,7 +409,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
 
     if (!cfg.botEnabled || cfg.enabledRoomIds.length === 0) {
       this.stopAllWatchers();
-      if (!cfg.botEnabled || !cfg.autoThankCookies) {
+      if (!cfg.botEnabled || (!cfg.autoThankCookies && !cfg.kudosAutoReturn)) {
         this.stopUserEventWatcher();
       }
       this.emitStatus();
@@ -415,6 +420,9 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     if (!this.simapMe?.member?.id) {
       try {
         this.simapMe = await this.simapService.getMe();
+        if (this.simapMe?.member?.id) {
+          this.worldService.setSelfMemberId(this.simapMe.member.id);
+        }
       } catch (error) {
         this.errorsCount++;
         this.addActivity(
@@ -456,8 +464,8 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    // Start/stop user notification watcher for cookie gifts
-    if (cfg.botEnabled && cfg.autoThankCookies) {
+    // Start/stop user notification watcher for cookie gifts & kudos auto-return
+    if (cfg.botEnabled && (cfg.autoThankCookies || cfg.kudosAutoReturn)) {
       await this.startUserEventWatcher();
     } else {
       this.stopUserEventWatcher();
@@ -500,6 +508,8 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       lastError: null,
       backoffAttempt: 0,
       syncing: false,
+      pendingResync: false,
+      replyChain: Promise.resolve(),
     };
 
     this.watchers.set(roomId, watcher);
@@ -523,12 +533,12 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    // Periodic safety poll every 30s in case SSE misses an event
+    // Periodic safety poll every 10s so transient SSE blips never miss a mention
     watcher.fallbackTimer = setInterval(() => {
       if (!watcher.abort.signal.aborted) {
         void this.pullNewMessages(watcher);
       }
-    }, 30_000);
+    }, 10_000);
 
     this.connectRoomSse(watcher);
   }
@@ -564,6 +574,16 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
               void this.pullNewMessages(watcher);
             } else if (kind === 'battle') {
               this.battleService.onBattleSignal();
+            } else if (kind === 'emotes') {
+              void this.worldService.onRoomEmotesSignal(
+                watcher.roomId,
+                watcher.roomName,
+              );
+            } else if (kind === 'presence') {
+              void this.worldService.onRoomPresenceSignal(
+                watcher.roomId,
+                watcher.roomName,
+              );
             }
           },
           onError: (err) => {
@@ -600,37 +620,59 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async pullNewMessages(watcher: RoomWatcher): Promise<void> {
-    if (watcher.syncing || watcher.abort.signal.aborted) return;
+    if (watcher.abort.signal.aborted) return;
+    if (watcher.syncing) {
+      // Mark that another chat signal arrived mid-fetch so we re-fetch right after!
+      watcher.pendingResync = true;
+      return;
+    }
+
     watcher.syncing = true;
-
     try {
-      const res = await this.simapService.getRoomChat(watcher.roomId, {
-        ...(watcher.lastMessageId ? { after: watcher.lastMessageId } : { limit: 5 }),
-        ...(watcher.deletedCursor ? { deletedAfter: watcher.deletedCursor } : {}),
-      });
-
-      if (res.deletedCursor) {
-        watcher.deletedCursor = res.deletedCursor;
-      }
-
-      const incoming = (res.messages || []).filter((m) => {
-        if (!m?.id) return false;
-        if (this.processedMessageIds.has(m.id)) return false;
-        return true;
-      });
-
-      if (incoming.length > 0) {
-        this.events$.next({
-          type: 'chat',
-          payload: { roomId: watcher.roomId, messages: incoming },
+      do {
+        watcher.pendingResync = false;
+        const res = await this.simapService.getRoomChat(watcher.roomId, {
+          ...(watcher.lastMessageId
+            ? { after: watcher.lastMessageId }
+            : { limit: 5 }),
+          ...(watcher.deletedCursor
+            ? { deletedAfter: watcher.deletedCursor }
+            : {}),
         });
-      }
 
-      for (const msg of incoming) {
-        this.rememberMessageId(msg.id);
-        watcher.lastMessageId = msg.id;
-        await this.handleIncomingMessage(watcher, msg);
-      }
+        if (res.deletedCursor) {
+          watcher.deletedCursor = res.deletedCursor;
+        }
+
+        const allFetched = res.messages || [];
+        // Advance cursor strictly from ordered GET /chat responses (never from our own POST!)
+        if (allFetched.length > 0) {
+          watcher.lastMessageId = allFetched[allFetched.length - 1].id;
+        }
+
+        const incoming = allFetched.filter(
+          (m) => Boolean(m?.id) && !this.processedMessageIds.has(m.id),
+        );
+
+        if (incoming.length > 0) {
+          this.events$.next({
+            type: 'chat',
+            payload: { roomId: watcher.roomId, messages: incoming },
+          });
+        }
+
+        for (const msg of incoming) {
+          this.rememberMessageId(msg.id);
+          // Enqueue onto per-room sequential replyChain WITHOUT blocking pullNewMessages!
+          watcher.replyChain = watcher.replyChain
+            .then(() => this.handleIncomingMessage(watcher, msg))
+            .catch((err) => {
+              this.logger.warn(
+                `Queued handleIncomingMessage error in ${watcher.roomName}: ${this.errMsg(err)}`,
+              );
+            });
+        }
+      } while (watcher.pendingResync && !watcher.abort.signal.aborted);
     } catch (error) {
       watcher.lastError = this.errMsg(error);
       this.logger.warn(
@@ -689,26 +731,30 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     const displayIncoming =
       effectiveBody || (msg.image ? '[Đã gửi 1 hình ảnh]' : '');
 
-    // Check cooldown per room
+    // Smart cooldown: wait out remaining cooldown instead of DROPPING an explicit @mention!
     const now = Date.now();
     const lastReplyAt = this.roomCooldowns.get(watcher.roomId) || 0;
     const cooldownMs = cfg.cooldownSeconds * 1000;
     if (cooldownMs > 0 && now - lastReplyAt < cooldownMs) {
-      this.addActivity(
-        'warning',
-        `Bỏ qua tin nhắn từ ${msg.author.displayName} do đang trong thời gian cooldown (${cfg.cooldownSeconds}s).`,
-        {
-          roomId: watcher.roomId,
-          roomName: watcher.roomName,
-          authorName: msg.author.displayName,
-          triggerReason,
-          incomingText: msg.body,
-        },
-      );
-      return;
+      const waitMs = cooldownMs - (now - lastReplyAt);
+      if (triggerReason === 'mọi tin nhắn' || triggerReason === 'ảnh mới trong phòng') {
+        this.addActivity(
+          'warning',
+          `Bỏ qua tin nhắn từ ${msg.author.displayName} do đang trong thời gian cooldown (${cfg.cooldownSeconds}s).`,
+          {
+            roomId: watcher.roomId,
+            roomName: watcher.roomName,
+            authorName: msg.author.displayName,
+            triggerReason,
+            incomingText: msg.body,
+          },
+        );
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
 
-    this.roomCooldowns.set(watcher.roomId, now);
+    this.roomCooldowns.set(watcher.roomId, Date.now());
 
     this.addActivity(
       'incoming',
@@ -734,21 +780,20 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
 
       if (cfg.contextWindowSize > 0) {
         const historyResp = await this.simapService.getRoomChat(watcher.roomId, {
-          limit: Math.max(cfg.contextWindowSize, 6),
+          limit: Math.max(cfg.contextWindowSize + 2, 12),
         });
 
-        const threeMinAgo = Date.now() - 3 * 60 * 1000;
+        const twentyMinAgo = Date.now() - 20 * 60 * 1000;
         history = (historyResp.messages || [])
           .filter(
             (m) =>
               !m.deleted &&
               Boolean(m.body?.trim()) &&
               m.id !== msg.id &&
-              new Date(m.createdAt).getTime() >= threeMinAgo &&
-              (m.author.memberId === msg.author.memberId ||
-                (Boolean(selfMemberId) && m.author.memberId === selfMemberId)),
+              Number(m.id) < Number(msg.id) &&
+              new Date(m.createdAt).getTime() >= twentyMinAgo,
           )
-          .slice(-Math.min(cfg.contextWindowSize, 6))
+          .slice(-cfg.contextWindowSize)
           .map((m) => ({
             authorName: m.author.displayName,
             body: m.body,
@@ -840,7 +885,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         ];
       }
 
-      const posted = await this.simapService.sendRoomMessage(
+      const posted = await this.sendRoomMessageWithRetry(
         watcher.roomId,
         finalBody,
         mentions,
@@ -848,7 +893,6 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
 
       if (posted.message?.id) {
         this.rememberMessageId(posted.message.id);
-        watcher.lastMessageId = posted.message.id;
         this.events$.next({
           type: 'chat',
           payload: { roomId: watcher.roomId, messages: [posted.message] },
@@ -1035,7 +1079,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
   private async checkCookieNotifications(): Promise<void> {
     if (this.userCheckingNotifications) return;
     const cfg = this.configService.get();
-    if (!cfg.botEnabled || !cfg.autoThankCookies) return;
+    if (!cfg.botEnabled || (!cfg.autoThankCookies && !cfg.kudosAutoReturn)) return;
 
     this.userCheckingNotifications = true;
     try {
@@ -1080,7 +1124,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
 
   private async handleCookieGift(notif: SimapNotification): Promise<void> {
     const cfg = this.configService.get();
-    if (!cfg.botEnabled || !cfg.autoThankCookies) return;
+    if (!cfg.botEnabled) return;
 
     const senderName = (notif.payload?.sender || '').trim();
     const amount =
@@ -1092,18 +1136,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         ? notif.payload.excerpt.trim()
         : '';
 
-    const targetRoomId = this.resolveCookieThankRoomId(notif, cfg.enabledRoomIds);
-    if (!targetRoomId) {
-      this.addActivity(
-        'warning',
-        `Nhận được ${amount} bánh quy từ ${senderName || 'ai đó'} nhưng chưa có phòng nào để gửi lời cảm ơn.`,
-      );
-      return;
-    }
-
-    const roomName = this.roomNames.get(targetRoomId) || targetRoomId;
-
-    // Resolve sender memberId for native Simap @mention
+    // Resolve sender memberId for native Simap @mention AND free kudos auto-return
     let senderMemberId =
       (typeof notif.payload?.senderMemberId === 'string' &&
         notif.payload.senderMemberId) ||
@@ -1126,6 +1159,27 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         // Fallback to plain @senderName text
       }
     }
+
+    // Automatically return 1 FREE kudos when someone sends us kudos!
+    if (notif.kind === 'kudos_received' && cfg.kudosAutoReturn && senderMemberId) {
+      void this.worldService.onKudosReceived(
+        senderMemberId,
+        senderName || 'đồng nghiệp',
+      );
+    }
+
+    if (!cfg.autoThankCookies) return;
+
+    const targetRoomId = this.resolveCookieThankRoomId(notif, cfg.enabledRoomIds);
+    if (!targetRoomId) {
+      this.addActivity(
+        'warning',
+        `Nhận được ${amount} bánh quy từ ${senderName || 'ai đó'} nhưng chưa có phòng nào để gửi lời cảm ơn.`,
+      );
+      return;
+    }
+
+    const roomName = this.roomNames.get(targetRoomId) || targetRoomId;
 
     const unit = amount === 1 ? 'cookie' : 'cookies';
     const template =
@@ -1152,15 +1206,13 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     }
 
     try {
-      const posted = await this.simapService.sendRoomMessage(
+      const posted = await this.sendRoomMessageWithRetry(
         targetRoomId,
         finalBody,
         mentions,
       );
       if (posted.message?.id) {
         this.rememberMessageId(posted.message.id);
-        const watcher = this.watchers.get(targetRoomId);
-        if (watcher) watcher.lastMessageId = posted.message.id;
         this.events$.next({
           type: 'chat',
           payload: { roomId: targetRoomId, messages: [posted.message] },
@@ -1191,6 +1243,40 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       );
       this.emitStatus();
     }
+  }
+
+  private async sendRoomMessageWithRetry(
+    roomId: string,
+    body: string,
+    mentions: SimapPostMention[] = [],
+  ) {
+    const delaysMs = [4_000, 8_000, 14_000];
+    let lastError: unknown;
+
+    for (let attempt = 0; attempt <= delaysMs.length; attempt++) {
+      try {
+        return await this.simapService.sendRoomMessage(roomId, body, mentions);
+      } catch (err) {
+        lastError = err;
+        const msg = this.errMsg(err).toLowerCase();
+        const isRateLimit =
+          msg.includes('too_many_messages') ||
+          msg.includes('rate_limit') ||
+          msg.includes('429');
+
+        if (!isRateLimit || attempt >= delaysMs.length) {
+          throw err;
+        }
+
+        const waitMs = delaysMs[attempt];
+        this.logger.warn(
+          `Simap chat rate-limited (${this.errMsg(err)}), retrying in ${waitMs}ms (attempt ${attempt + 1}/${delaysMs.length})...`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+    }
+
+    throw lastError;
   }
 
   private resolveCookieThankRoomId(

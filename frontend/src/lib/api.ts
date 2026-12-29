@@ -34,6 +34,17 @@ export interface PublicBotConfig {
     | 'copy_last'
     | 'random';
   rpsStopBelowBalance: number;
+  npcMirrorEmotes: boolean;
+  npcGreetArrivals: boolean;
+  npcCelebrateRps: boolean;
+  npcAutoOutfit: boolean;
+  npcOutfitIntervalMinutes: number;
+  kudosAutoReturn: boolean;
+  kudosReturnReason: string;
+  kudosDailyDistributeEnabled: boolean;
+  kudosDailyDistributeHour: number;
+  kudosDailyDistributeMaxPerDay: number;
+  kudosFavoriteMemberIds: string[];
   hasSimapAccessToken: boolean;
   simapAccessTokenPreview: string;
   hasSimapDeviceCookie: boolean;
@@ -221,6 +232,37 @@ export interface GeminiUsageSnapshot {
   recentCalls: TokenCallRecord[];
 }
 
+export type SimapEmoteKey = 'wave' | 'thumbs_up' | 'heart' | 'laugh' | 'coffee';
+
+export interface SimapKudosBudget {
+  weeklyBudget: number;
+  used: number;
+  remaining: number;
+  points: number;
+  weekStart: string;
+  resetsAt: string;
+}
+
+export interface WorldLogEntry {
+  id: string;
+  timestamp: string;
+  level: 'info' | 'emote' | 'outfit' | 'kudos' | 'warning' | 'error';
+  message: string;
+}
+
+export interface WorldStatusSnapshot {
+  kudosBudget: SimapKudosBudget | null;
+  unlockedItemsCount: number;
+  currentLook: Record<string, string | null | undefined> | null;
+  stats: {
+    emotesSent: number;
+    outfitsSwapped: number;
+    kudosReturned: number;
+    kudosAutoShared: number;
+  };
+  logs: WorldLogEntry[];
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
@@ -342,4 +384,37 @@ export const botApi = {
       method: 'POST',
       body: JSON.stringify({ scope }),
     }),
+  getWorldStatus: (refresh = false) =>
+    request<WorldStatusSnapshot>(
+      `/api/bot/world/status${refresh ? '?refresh=1' : ''}`,
+    ),
+  sendWorldEmote: (roomId: string, emote: SimapEmoteKey) =>
+    request<WorldStatusSnapshot>('/api/bot/world/emote', {
+      method: 'POST',
+      body: JSON.stringify({ roomId, emote }),
+    }),
+  setStatusBubble: (status: string | null) =>
+    request<WorldStatusSnapshot>('/api/bot/world/status-bubble', {
+      method: 'POST',
+      body: JSON.stringify({ status }),
+    }),
+  rotateOutfitNow: () =>
+    request<WorldStatusSnapshot>('/api/bot/world/rotate-outfit', {
+      method: 'POST',
+    }),
+  sendManualKudos: (payload: {
+    memberId: string;
+    displayName: string;
+    reason?: string;
+  }) =>
+    request<WorldStatusSnapshot>('/api/bot/world/kudos/send', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  distributeKudosNow: () =>
+    request<WorldStatusSnapshot>('/api/bot/world/kudos/distribute', {
+      method: 'POST',
+    }),
+  clearWorldLogs: () =>
+    request<{ ok: boolean }>('/api/bot/world/logs', { method: 'DELETE' }),
 };
