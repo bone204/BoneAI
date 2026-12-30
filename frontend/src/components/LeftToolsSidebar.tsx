@@ -284,7 +284,7 @@ export default function LeftToolsSidebar({
   };
 
   return (
-    <aside className="flex h-full flex-col gap-3.5 overflow-y-auto pr-0.5">
+    <aside className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-0.5">
       {/* 1. Standalone Prominent Simap Connection Card */}
       <SimapConnectBox
         config={config}
@@ -296,10 +296,10 @@ export default function LeftToolsSidebar({
       {/* Quick 1-click toggle for Skip Detective (always visible regardless of active tab) */}
       <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3 py-2">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold text-zinc-100">
+          <p className="text-[0.82rem] font-semibold text-zinc-100">
             🕵️‍♂️ Thám tử Bắt Skip Nhạc
           </p>
-          <p className="truncate text-[10px] text-zinc-400">
+          <p className="truncate text-[0.75rem] text-zinc-400">
             {config.npcSkipDetectiveEnabled
               ? config.npcSkipDetectiveAnnounceChat
                 ? 'Đang bật & nhắn bóc phốt lên chat'
@@ -321,7 +321,7 @@ export default function LeftToolsSidebar({
               setTogglingSkip(false);
             }
           }}
-          className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+          className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[0.82rem] font-semibold transition disabled:opacity-50 ${
             config.npcSkipDetectiveEnabled
               ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-200 hover:border-rose-500/50 hover:bg-rose-500/20 hover:text-rose-200'
               : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-emerald-500/50 hover:bg-emerald-500/15 hover:text-emerald-200'
@@ -339,7 +339,7 @@ export default function LeftToolsSidebar({
       </div>
 
       {/* 2. All Other Tools Grouped Inside Left Panel */}
-      <div className="flex flex-1 flex-col rounded-2xl border border-zinc-800 bg-zinc-900/70 shadow-xl overflow-hidden">
+      <div className="flex min-h-[280px] flex-1 flex-col rounded-2xl border border-zinc-800 bg-zinc-900/70 shadow-xl overflow-hidden">
         {/* Compact Tool Tabs (2 neat rows of 3) */}
         <div className="grid grid-cols-3 border-b border-zinc-800 bg-zinc-950/60 p-1.5 gap-1">
           {(
@@ -359,7 +359,7 @@ export default function LeftToolsSidebar({
                 key={item.key}
                 type="button"
                 onClick={() => setToolTab(item.key)}
-                className={`inline-flex items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-semibold transition ${
+                className={`inline-flex items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[0.82rem] font-semibold transition ${
                   active
                     ? 'bg-zinc-100 text-zinc-950 shadow-sm'
                     : 'text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-200'
@@ -380,52 +380,52 @@ export default function LeftToolsSidebar({
               {/* Mini Stats */}
               <div className="grid grid-cols-3 gap-2">
                 <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-2.5 text-center">
-                  <p className="text-[10px] text-zinc-400">SSE Live</p>
+                  <p className="text-[0.75rem] text-zinc-400">SSE Live</p>
                   <p className="mt-0.5 text-base font-bold text-emerald-400">
                     {status?.roomsWatched.filter((r) => r.connected).length ?? 0}
-                    <span className="text-[10px] font-normal text-zinc-500">
+                    <span className="text-[0.75rem] font-normal text-zinc-500">
                       /{config.enabledRoomIds.length}
                     </span>
                   </p>
                 </div>
                 <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-2.5 text-center">
-                  <p className="text-[10px] text-zinc-400">Đã đọc</p>
+                  <p className="text-[0.75rem] text-zinc-400">Đã đọc</p>
                   <p className="mt-0.5 text-base font-bold text-sky-400">
                     {status?.stats.messagesSeen ?? 0}
                   </p>
                 </div>
                 <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-2.5 text-center">
-                  <p className="text-[10px] text-zinc-400">AI trả lời</p>
+                  <p className="text-[0.75rem] text-zinc-400">AI trả lời</p>
                   <p className="mt-0.5 text-base font-bold text-violet-400">
                     {status?.stats.repliesSent ?? 0}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
                   <h3 className="text-xs font-semibold text-zinc-200">
                     Danh sách phòng Simap
                   </h3>
-                  <p className="text-[10px] text-zinc-500">
-                    Bấm phòng để chat bên phải · Bật công tắc để AI nghe SSE
+                  <p className="text-[0.75rem] text-zinc-500">
+                    Bấm phòng để chat · Bật công tắc để AI nghe SSE
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleLoadRooms}
                   disabled={loadingRooms}
-                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+                  className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-[0.82rem] text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
                 >
                   <RefreshCw
-                    className={`h-3 w-3 ${loadingRooms ? 'animate-spin' : ''}`}
+                    className={`h-3.5 w-3.5 shrink-0 ${loadingRooms ? 'animate-spin' : ''}`}
                   />
                   Tải lại
                 </button>
               </div>
 
               {roomsError && (
-                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-200">
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[0.82rem] text-rose-200">
                   {roomsError}
                 </div>
               )}
@@ -465,7 +465,7 @@ export default function LeftToolsSidebar({
                               </span>
                             )}
                           </div>
-                          <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[0.75rem]">
                             {watched && status?.botEnabled ? (
                               stream?.connected ? (
                                 <span className="inline-flex items-center gap-1 text-emerald-400">
@@ -519,7 +519,7 @@ export default function LeftToolsSidebar({
                     <p className="text-xs font-semibold text-emerald-200">
                       Trả lời MỌI tin nhắn trong phòng
                     </p>
-                    <p className="text-[10px] text-emerald-200/75">
+                    <p className="text-[0.75rem] text-emerald-200/75">
                       Cứ ai nhắn là AI rep liền, không cần @mention hay từ khóa
                     </p>
                   </div>
@@ -537,7 +537,7 @@ export default function LeftToolsSidebar({
                       <p className="text-xs font-medium text-zinc-100">
                         Trả lời khi bị @mention
                       </p>
-                      <p className="text-[10px] text-zinc-500">
+                      <p className="text-[0.75rem] text-zinc-500">
                         Kích hoạt khi đồng nghiệp tag tên bạn
                       </p>
                     </div>
@@ -555,7 +555,7 @@ export default function LeftToolsSidebar({
                     <p className="text-xs font-medium text-zinc-100">
                       Tag @người hỏi khi AI trả lời
                     </p>
-                    <p className="text-[10px] text-zinc-500">
+                    <p className="text-[0.75rem] text-zinc-500">
                       Gửi kèm native mention của Simap
                     </p>
                   </div>
@@ -572,7 +572,7 @@ export default function LeftToolsSidebar({
                     <p className="text-xs font-medium text-amber-200">
                       🍪 Tự cảm ơn khi được tặng bánh quy
                     </p>
-                    <p className="text-[10px] text-amber-200/70">
+                    <p className="text-[0.75rem] text-amber-200/70">
                       Tự tag tên người tặng kèm mẫu câu cố định cực nhanh
                     </p>
                   </div>
@@ -586,7 +586,7 @@ export default function LeftToolsSidebar({
 
                 {autoThankCookies && (
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-amber-200/90">
+                    <label className="mb-1 block text-[0.82rem] font-medium text-amber-200/90">
                       Mẫu câu cảm ơn bánh quy (<code>{'{amount}'}</code>, <code>{'{unit}'}</code>)
                     </label>
                     <input
@@ -599,7 +599,7 @@ export default function LeftToolsSidebar({
                 )}
 
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-zinc-300">
+                  <label className="mb-1 block text-[0.82rem] font-medium text-zinc-300">
                     Nhãn đầu tin nhắn bot (để trống nếu không gắn)
                   </label>
                   <input
@@ -614,7 +614,7 @@ export default function LeftToolsSidebar({
 
               {/* Keywords */}
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-zinc-300">
+                <label className="mb-1 block text-[0.82rem] font-medium text-zinc-300">
                   Từ khóa kích hoạt
                 </label>
                 <div className="flex gap-1.5">
@@ -644,7 +644,7 @@ export default function LeftToolsSidebar({
                   {keywords.map((kw) => (
                     <span
                       key={kw}
-                      className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] text-amber-200"
+                      className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[0.82rem] text-amber-200"
                     >
                       {kw}
                       <button
@@ -664,7 +664,7 @@ export default function LeftToolsSidebar({
               {/* System Prompt + Presets */}
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
-                  <label className="text-[11px] font-medium text-zinc-300">
+                  <label className="text-[0.82rem] font-medium text-zinc-300">
                     Tính cách AI & System Prompt
                   </label>
                   <button
@@ -674,7 +674,7 @@ export default function LeftToolsSidebar({
                       setMaxReplyLength(1600);
                       setTemperature(0.8);
                     }}
-                    className="inline-flex items-center gap-1 text-[10px] text-zinc-400 hover:text-zinc-200"
+                    className="inline-flex items-center gap-1 text-[0.75rem] text-zinc-400 hover:text-zinc-200"
                   >
                     <RotateCcw className="h-3 w-3" />
                     Mặc định
@@ -691,7 +691,7 @@ export default function LeftToolsSidebar({
                         setMaxReplyLength(preset.maxReplyLength);
                         setTemperature(preset.temperature);
                       }}
-                      className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-violet-500 hover:bg-violet-500/15 hover:text-violet-200"
+                      className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1 text-[0.82rem] font-medium text-zinc-200 transition hover:border-violet-500 hover:bg-violet-500/15 hover:text-violet-200"
                     >
                       {preset.label}
                     </button>
@@ -709,7 +709,7 @@ export default function LeftToolsSidebar({
               {/* Guardrails */}
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="mb-1 block text-[10px] text-zinc-400">
+                  <label className="mb-1 block text-[0.75rem] text-zinc-400">
                     Ngữ cảnh cũ (0 = chỉ tin mới nhất)
                   </label>
                   <input
@@ -724,7 +724,7 @@ export default function LeftToolsSidebar({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[10px] text-zinc-400">
+                  <label className="mb-1 block text-[0.75rem] text-zinc-400">
                     Cooldown (giây)
                   </label>
                   <input
@@ -739,7 +739,7 @@ export default function LeftToolsSidebar({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[10px] text-zinc-400">
+                  <label className="mb-1 block text-[0.75rem] text-zinc-400">
                     Tối đa (ký tự)
                   </label>
                   <input
@@ -755,7 +755,7 @@ export default function LeftToolsSidebar({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 flex justify-between text-[10px] text-zinc-400">
+                  <label className="mb-1 flex justify-between text-[0.75rem] text-zinc-400">
                     <span>Temperature</span>
                     <span className="font-mono text-zinc-200">
                       {temperature.toFixed(1)}
@@ -822,7 +822,7 @@ export default function LeftToolsSidebar({
                     Gemini API
                   </span>
                   {config.hasGeminiApiKey && (
-                    <span className="font-mono text-[10px] text-emerald-400">
+                    <span className="font-mono text-[0.75rem] text-emerald-400">
                       {config.geminiApiKeyPreview}
                     </span>
                   )}
@@ -837,7 +837,7 @@ export default function LeftToolsSidebar({
                       ? 'Để trống giữ key hiện tại, hoặc nhập key mới...'
                       : 'Nhập Gemini API Key...'
                   }
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
+                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-[0.82rem] text-zinc-100 placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
                 />
 
                 <div className="flex flex-wrap gap-1">
@@ -846,7 +846,7 @@ export default function LeftToolsSidebar({
                       key={m}
                       type="button"
                       onClick={() => setGeminiModel(m)}
-                      className={`rounded-md border px-2 py-0.5 text-[10px] transition ${
+                      className={`rounded-md border px-2 py-0.5 text-[0.75rem] transition ${
                         geminiModel === m
                           ? 'border-violet-500 bg-violet-500/20 text-violet-200'
                           : 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
@@ -859,7 +859,7 @@ export default function LeftToolsSidebar({
 
                 {geminiFeedback && (
                   <div
-                    className={`flex items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                    className={`flex items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-[0.82rem] ${
                       geminiFeedback.ok
                         ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
                         : 'border-rose-500/30 bg-rose-500/10 text-rose-200'
@@ -907,7 +907,7 @@ export default function LeftToolsSidebar({
                   </button>
                 </form>
                 {pgError && (
-                  <p className="text-[11px] text-rose-300">{pgError}</p>
+                  <p className="text-[0.82rem] text-rose-300">{pgError}</p>
                 )}
                 {pgReply && (
                   <div className="rounded-lg border border-violet-500/30 bg-violet-500/10 p-2.5 text-xs leading-relaxed text-zinc-100 whitespace-pre-wrap">
@@ -927,7 +927,7 @@ export default function LeftToolsSidebar({
                     <button
                       type="button"
                       onClick={onClearActivities}
-                      className="inline-flex items-center gap-1 text-[10px] text-zinc-400 hover:text-zinc-200"
+                      className="inline-flex items-center gap-1 text-[0.75rem] text-zinc-400 hover:text-zinc-200"
                     >
                       <Trash2 className="h-3 w-3" />
                       Xóa
@@ -937,7 +937,7 @@ export default function LeftToolsSidebar({
 
                 <div className="max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
                   {activities.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-zinc-800 p-4 text-center text-[11px] text-zinc-500">
+                    <p className="rounded-xl border border-dashed border-zinc-800 p-4 text-center text-[0.82rem] text-zinc-500">
                       Chưa có log hoạt động.
                     </p>
                   ) : (
@@ -960,14 +960,14 @@ export default function LeftToolsSidebar({
                       return (
                         <div
                           key={item.id}
-                          className="rounded-lg border border-zinc-800 bg-zinc-950/70 p-2 text-[11px]"
+                          className="rounded-lg border border-zinc-800 bg-zinc-950/70 p-2 text-[0.82rem]"
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span className="inline-flex items-center gap-1 text-zinc-300 font-medium">
                               {icon}
                               {item.roomName ? `#${item.roomName}` : 'Hệ thống'}
                             </span>
-                            <span className="font-mono text-[10px] text-zinc-500">
+                            <span className="font-mono text-[0.75rem] text-zinc-500">
                               {time}
                             </span>
                           </div>

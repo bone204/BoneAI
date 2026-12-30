@@ -4,16 +4,18 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   MessageEvent,
   NotFoundException,
   Param,
   Post,
   Put,
   Query,
+  Req,
   Res,
   Sse,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { map, Observable } from 'rxjs';
 import { AppConfigService, UpdateBotConfigDto } from '../config/config.service';
 import { BattleService } from '../battle/battle.service';
@@ -268,5 +270,158 @@ export class BotController {
   clearWorldLogs() {
     this.worldService.clearLogs();
     return { ok: true };
+  }
+
+  // --- Simap Room Music Lounge & Jukebox Endpoints ---
+
+  @Get('music/rooms/:roomId')
+  getRoomMusic(@Param('roomId') roomId: string) {
+    return this.botService.getRoomMusicSnapshot(roomId);
+  }
+
+  @Get('music/tracks')
+  getMusicTracks() {
+    return this.botService.getMusicLibrary();
+  }
+
+  @Get('music/tracks/:trackId/audio')
+  async streamMusicTrackAudio(
+    @Param('trackId') trackId: string,
+    @Headers('range') rangeHeader: string | undefined,
+    @Res() res: Response,
+  ) {
+    const audio = await this.botService.getMusicTrackAudio(trackId);
+    if (!audio) {
+      throw new NotFoundException('Không tìm thấy file âm thanh.');
+    }
+
+    const total = audio.buffer.length;
+    res.setHeader('Content-Type', audio.contentType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+
+    if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+      const [startStr, endStr] = rangeHeader.replace(/^bytes=/, '').split('-');
+      let start = startStr ? Number.parseInt(startStr, 10) : 0;
+      let end = endStr ? Number.parseInt(endStr, 10) : total - 1;
+
+      if (Number.isNaN(start)) {
+        // Suffix range e.g. bytes=-500
+        const suffix = Number.parseInt(endStr || '0', 10);
+        start = Math.max(0, total - suffix);
+        end = total - 1;
+      }
+      if (Number.isNaN(end) || end >= total) {
+        end = total - 1;
+      }
+      if (start < 0 || start >= total || start > end) {
+        res.status(416);
+        res.setHeader('Content-Range', `bytes */${total}`);
+        res.end();
+        return;
+      }
+
+      const chunk = audio.buffer.subarray(start, end + 1);
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Length', String(chunk.length));
+      res.send(chunk);
+      return;
+    }
+
+    res.status(200);
+    res.setHeader('Content-Length', String(total));
+    res.send(audio.buffer);
+  }
+
+  @Post('music/rooms/:roomId/queue')
+  addMusicQueueTrack(
+    @Param('roomId') roomId: string,
+    @Body() body: { trackId?: string; expectedPrice?: number | null },
+  ) {
+    if (!body?.trackId?.trim()) {
+      throw new BadRequestException('Thiếu trackId.');
+    }
+    return this.botService.addTrackToQueue(
+      roomId,
+      body.trackId.trim(),
+      body.expectedPrice,
+    );
+  }
+
+  @Post('music/rooms/:roomId/queue/:itemId/skip')
+  skipMusicQueueTrack(
+    @Param('roomId') roomId: string,
+    @Param('itemId') itemId: string,
+    @Body() body: { expectedPrice?: number | null },
+  ) {
+    return this.botService.skipCurrentQueueTrack(
+      roomId,
+      itemId,
+      body?.expectedPrice,
+    );
+  }
+
+  @Delete('music/rooms/:roomId/queue/:itemId')
+  removeMusicQueueTrack(
+    @Param('roomId') roomId: string,
+    @Param('itemId') itemId: string,
+  ) {
+    return this.botService.removeQueueTrack(roomId, itemId);
+  }
+
+  @Post('music/rooms/:roomId/queue/upload')
+  uploadMusicQueueTrack(
+    @Param('roomId') roomId: string,
+    @Query('title') title: string | undefined,
+    @Query('artist') artist: string | undefined,
+    @Query('licence') licence: string | undefined,
+    @Query('expectedPrice') expectedPrice: string | undefined,
+    @Req() req: Request,
+  ) {
+    if (!title?.trim()) {
+      throw new BadRequestException('Vui lòng nhập tên bài hát.');
+    }
+    const buf = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!buf || buf.length === 0) {
+      throw new BadRequestException('Thiếu dữ liệu file MP3.');
+    }
+    const parsedPrice =
+      expectedPrice !== undefined && expectedPrice !== ''
+        ? Number(expectedPrice)
+        : undefined;
+    return this.botService.uploadTrackToQueue(roomId, buf, {
+      title: title.trim(),
+      artist: artist?.trim() || undefined,
+      licence: licence?.trim() || undefined,
+      expectedPrice:
+        typeof parsedPrice === 'number' && Number.isFinite(parsedPrice)
+          ? parsedPrice
+          : undefined,
+    });
+  }
+
+  @Delete('music/tracks/:trackId')
+  deleteOwnMusicTrack(@Param('trackId') trackId: string) {
+    return this.botService.deleteOwnTrack(trackId);
+  }
+
+  @Post('music/rooms/:roomId/jukebox/:action')
+  controlJukebox(
+    @Param('roomId') roomId: string,
+    @Param('action') action: string,
+    @Body() body: { trackId?: string; currentTrackId?: string | null },
+  ) {
+    if (
+      action !== 'play' &&
+      action !== 'pause' &&
+      action !== 'skip' &&
+      action !== 'pick' &&
+      action !== 'add' &&
+      action !== 'remove'
+    ) {
+      throw new BadRequestException(`Hành động jukebox không hợp lệ: ${action}`);
+    }
+    return this.botService.controlJukebox(roomId, action, body || {});
   }
 }

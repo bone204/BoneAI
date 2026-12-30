@@ -233,7 +233,7 @@ export default function RpsBattleTab({
       {/* Live Balance & Win/Loss Strip */}
       <div className="grid grid-cols-3 gap-2">
         <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-2.5 text-center">
-          <p className="inline-flex items-center gap-1 text-[10px] text-amber-300">
+          <p className="inline-flex items-center gap-1 text-[0.75rem] text-amber-300">
             <Cookie className="h-3 w-3" />
             Ví Cookie
           </p>
@@ -242,11 +242,11 @@ export default function RpsBattleTab({
           </p>
         </div>
         <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-2.5 text-center">
-          <p className="text-[10px] text-zinc-400">Hạn mức hôm nay</p>
+          <p className="text-[0.75rem] text-zinc-400">Hạn mức hôm nay</p>
           <p className="mt-0.5 text-sm font-bold text-sky-300">
             {rpsStatus?.dailyLeft ?? '—'}
             {rpsStatus?.maxStake ? (
-              <span className="text-[10px] font-normal text-zinc-500">
+              <span className="text-[0.75rem] font-normal text-zinc-500">
                 {' '}
                 (max {rpsStatus.maxStake})
               </span>
@@ -254,7 +254,7 @@ export default function RpsBattleTab({
           </p>
         </div>
         <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-2.5 text-center">
-          <p className="inline-flex items-center gap-1 text-[10px] text-emerald-300">
+          <p className="inline-flex items-center gap-1 text-[0.75rem] text-emerald-300">
             <Trophy className="h-3 w-3" />
             W / L / D
           </p>
@@ -268,7 +268,7 @@ export default function RpsBattleTab({
           {typeof rpsStatus?.stats.netCookies === 'number' &&
             rpsStatus.stats.netCookies !== 0 && (
               <p
-                className={`text-[10px] font-semibold ${
+                className={`text-[0.75rem] font-semibold ${
                   rpsStatus.stats.netCookies > 0
                     ? 'text-emerald-400'
                     : 'text-rose-400'
@@ -283,7 +283,7 @@ export default function RpsBattleTab({
 
       {/* Open Table Notice Banner */}
       {!activeBattle && openArena && (
-        <div className="rounded-xl border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-[11px] text-sky-200">
+        <div className="rounded-xl border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-[0.82rem] text-sky-200">
           🏟️ Phòng <b>{openArena.roomName}</b> đang có bàn thách đấu{' '}
           <b>{openArena.openStake ?? '?'} 🍪</b>
           {!rpsEnabled ? (
@@ -319,7 +319,7 @@ export default function RpsBattleTab({
                   type="button"
                   disabled={busyAction}
                   onClick={handleCancel}
-                  className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-2 py-0.5 text-[10px] font-medium text-rose-200 hover:bg-rose-500/30"
+                  className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-2 py-0.5 text-[0.75rem] font-medium text-rose-200 hover:bg-rose-500/30"
                 >
                   <XCircle className="h-3 w-3" />
                   Hủy bàn
@@ -327,13 +327,13 @@ export default function RpsBattleTab({
               )}
           </div>
           {activeBattle.opponent && (
-            <p className="mt-1 text-[11px] text-amber-100/90">
+            <p className="mt-1 text-[0.82rem] text-amber-100/90">
               {activeBattle.challenger.name} ({activeBattle.challenger.hp} HP) vs{' '}
               {activeBattle.opponent.name} ({activeBattle.opponent.hp} HP)
             </p>
           )}
           {activeBattle.yourMove && (
-            <p className="mt-1 text-[11px] text-emerald-300">
+            <p className="mt-1 text-[0.82rem] text-emerald-300">
               Đã ra: {MOVE_ICON[activeBattle.yourMove] || activeBattle.yourMove}
             </p>
           )}
@@ -346,7 +346,7 @@ export default function RpsBattleTab({
           <p className="text-xs font-semibold text-emerald-200">
             ✊ Tự động Solo Cookie (nhận ngay · mở mỗi {rpsIntervalMinutes}p)
           </p>
-          <p className="text-[10px] text-emerald-200/75">
+          <p className="text-[0.75rem] text-emerald-200/75">
             Ai mở bàn ≤ {rpsMaxAcceptStake} 🍪 tự nhận liền · sàn trống tự mở mỗi {rpsIntervalMinutes}p
           </p>
         </div>
@@ -362,7 +362,7 @@ export default function RpsBattleTab({
       <div className="space-y-2.5">
         <div>
           <div className="mb-1 flex items-center justify-between">
-            <label className="text-[11px] font-medium text-zinc-300">
+            <label className="text-[0.82rem] font-medium text-zinc-300">
               Phòng có sàn đấu (Arena)
             </label>
             <button
@@ -371,7 +371,7 @@ export default function RpsBattleTab({
                 void loadArenas();
                 void loadStatus(true);
               }}
-              className="inline-flex items-center gap-1 text-[10px] text-zinc-400 hover:text-zinc-200"
+              className="inline-flex items-center gap-1 text-[0.75rem] text-zinc-400 hover:text-zinc-200"
             >
               <RefreshCw className="h-2.5 w-2.5" />
               Quét sàn
@@ -393,7 +393,7 @@ export default function RpsBattleTab({
         </div>
 
         <div>
-          <label className="mb-1 block text-[11px] font-medium text-zinc-300">
+          <label className="mb-1 block text-[0.82rem] font-medium text-zinc-300">
             Chế độ vào trận
           </label>
           <select
@@ -414,7 +414,7 @@ export default function RpsBattleTab({
         {/* Numeric Settings Grid */}
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="mb-1 block text-[10px] text-zinc-400">
+            <label className="mb-1 block text-[0.75rem] text-zinc-400">
               Cược khi tự mở (🍪)
             </label>
             <input
@@ -427,7 +427,7 @@ export default function RpsBattleTab({
             />
           </div>
           <div>
-            <label className="mb-1 block text-[10px] text-zinc-400">
+            <label className="mb-1 block text-[0.75rem] text-zinc-400">
               Tối đa khi tự Join (🍪)
             </label>
             <input
@@ -442,7 +442,7 @@ export default function RpsBattleTab({
             />
           </div>
           <div>
-            <label className="mb-1 block text-[10px] text-zinc-400">
+            <label className="mb-1 block text-[0.75rem] text-zinc-400">
               Chu kỳ tự đấu (phút)
             </label>
             <input
@@ -457,7 +457,7 @@ export default function RpsBattleTab({
             />
           </div>
           <div>
-            <label className="mb-1 block text-[10px] text-zinc-400">
+            <label className="mb-1 block text-[0.75rem] text-zinc-400">
               Dừng nếu ví còn ≤ (🍪)
             </label>
             <input
@@ -475,7 +475,7 @@ export default function RpsBattleTab({
 
         {/* Psychology Strategy Picker */}
         <div className="rounded-xl border border-violet-500/25 bg-violet-500/5 p-2.5">
-          <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-violet-200">
+          <label className="mb-1.5 flex items-center gap-1.5 text-[0.82rem] font-semibold text-violet-200">
             <Brain className="h-3.5 w-3.5 text-violet-400" />
             Chiến thuật đoán tâm lý theo lượt trước
           </label>
@@ -492,14 +492,14 @@ export default function RpsBattleTab({
               </option>
             ))}
           </select>
-          <p className="mt-1.5 text-[10px] leading-relaxed text-violet-200/80">
+          <p className="mt-1.5 text-[0.75rem] leading-relaxed text-violet-200/80">
             {activeStrategyDesc}
           </p>
         </div>
       </div>
 
       {error && (
-        <div className="flex items-start gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-200">
+        <div className="flex items-start gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[0.82rem] text-rose-200">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
           <span>{error}</span>
         </div>
@@ -540,11 +540,11 @@ export default function RpsBattleTab({
       {/* Collected Opponent Data Insights */}
       {(rpsStatus?.opponentInsights?.length ?? 0) > 0 && (
         <div className="space-y-1.5 rounded-xl border border-zinc-800 bg-zinc-950/60 p-2.5">
-          <div className="flex items-center justify-between text-[11px]">
+          <div className="flex items-center justify-between text-[0.82rem]">
             <span className="font-semibold text-zinc-200">
               📊 Data đối thủ đã thu thập (tự học + xem sàn)
             </span>
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[0.75rem] text-zinc-500">
               {rpsStatus?.opponentInsights.length} người
             </span>
           </div>
@@ -552,7 +552,7 @@ export default function RpsBattleTab({
             {rpsStatus!.opponentInsights.map((opp) => (
               <div
                 key={opp.memberId}
-                className="rounded-lg border border-zinc-800/80 bg-zinc-900/70 px-2.5 py-1.5 text-[10px]"
+                className="rounded-lg border border-zinc-800/80 bg-zinc-900/70 px-2.5 py-1.5 text-[0.75rem]"
               >
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-sky-300">
@@ -588,7 +588,7 @@ export default function RpsBattleTab({
             <button
               type="button"
               onClick={handleClearLogs}
-              className="inline-flex items-center gap-1 text-[10px] text-zinc-400 hover:text-zinc-200"
+              className="inline-flex items-center gap-1 text-[0.75rem] text-zinc-400 hover:text-zinc-200"
             >
               <Trash2 className="h-3 w-3" />
               Xóa
@@ -598,7 +598,7 @@ export default function RpsBattleTab({
 
         <div className="max-h-48 space-y-1.5 overflow-y-auto pr-0.5">
           {!rpsStatus?.logs?.length ? (
-            <p className="rounded-xl border border-dashed border-zinc-800 p-4 text-center text-[11px] text-zinc-500">
+            <p className="rounded-xl border border-dashed border-zinc-800 p-4 text-center text-[0.82rem] text-zinc-500">
               Chưa có trận nào. Bấm <b>Chơi ngay</b> để thử 1 ván hoặc bật tự động mỗi {rpsIntervalMinutes} phút!
             </p>
           ) : (
@@ -622,7 +622,7 @@ export default function RpsBattleTab({
               return (
                 <div
                   key={log.id}
-                  className={`rounded-lg border px-2.5 py-2 text-[11px] ${color}`}
+                  className={`rounded-lg border px-2.5 py-2 text-[0.82rem] ${color}`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="leading-snug">{log.message}</span>

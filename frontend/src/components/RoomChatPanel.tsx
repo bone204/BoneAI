@@ -5,9 +5,13 @@ import {
   AlertCircle,
   AtSign,
   Bot,
+  Check,
+  Copy,
+  ExternalLink,
   MessageSquare,
   RefreshCw,
   Send,
+  ShieldAlert,
   Smile,
   Sparkles,
   Wifi,
@@ -62,6 +66,7 @@ export default function RoomChatPanel({
   const [drafting, setDrafting] = useState(false);
   const [togglingRoomAi, setTogglingRoomAi] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copiedInput, setCopiedInput] = useState(false);
   const [input, setInput] = useState('');
   const [pendingMentions, setPendingMentions] = useState<PendingMention[]>([]);
 
@@ -72,7 +77,7 @@ export default function RoomChatPanel({
     Array<{ id: string; displayName: string }>
   >([]);
 
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const lastIdRef = useRef<string | null>(null);
 
@@ -181,7 +186,9 @@ export default function RoomChatPanel({
   }, [activeRoomId, status?.simapConnected, loadMessages]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
   }, [messages.length, activeRoomId]);
 
   useEffect(() => {
@@ -292,10 +299,14 @@ export default function RoomChatPanel({
     }
   };
 
+  const isChatCheckRequired = Boolean(
+    error && /chat_check_required/i.test(error),
+  );
+
   return (
-    <div className="flex h-full min-h-[540px] flex-col rounded-2xl border border-zinc-800 bg-zinc-900/60 shadow-2xl">
+    <div className="flex h-full min-h-[420px] flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/60 shadow-2xl lg:min-h-0">
       {/* Chat Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 px-5 py-3.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-zinc-800 px-4 py-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
             <MessageSquare className="h-4.5 w-4.5" />
@@ -324,18 +335,18 @@ export default function RoomChatPanel({
               )}
 
               {activeRoomId && status?.simapConnected ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[0.75rem] font-medium text-emerald-300">
                   <Wifi className="h-3 w-3" />
                   {activeStream?.connected ? 'SSE Live' : 'Live'}
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] font-medium text-zinc-400">
+                <span className="inline-flex items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-[0.75rem] font-medium text-zinc-400">
                   <WifiOff className="h-3 w-3" />
                   Offline
                 </span>
               )}
             </div>
-            <p className="mt-0.5 text-[11px] text-zinc-400">
+            <p className="mt-0.5 text-[0.82rem] text-zinc-400">
               {status?.simapConnected
                 ? `Chat trực tiếp bằng tài khoản ${status.simapUser?.displayName || 'của bạn'} · Bấm tên đồng nghiệp để @mention`
                 : 'Kết nối Simap ở góc trên bên trái để bắt đầu xem và nhắn tin'}
@@ -343,19 +354,19 @@ export default function RoomChatPanel({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {activeRoomId && (
             <button
               type="button"
               disabled={togglingRoomAi}
               onClick={handleToggleCurrentRoomAi}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+              className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
                 isAiWatched
                   ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
                   : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
               }`}
             >
-              <Bot className="h-3.5 w-3.5" />
+              <Bot className="h-3.5 w-3.5 shrink-0" />
               {isAiWatched ? 'AI phòng này: Bật' : 'AI phòng này: Tắt'}
             </button>
           )}
@@ -365,10 +376,10 @@ export default function RoomChatPanel({
               type="button"
               onClick={() => void loadMessages(activeRoomId, true)}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-700 disabled:opacity-50"
+              className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-700 disabled:opacity-50"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
+                className={`h-3.5 w-3.5 shrink-0 ${loading ? 'animate-spin' : ''}`}
               />
               Tải lại
             </button>
@@ -377,15 +388,83 @@ export default function RoomChatPanel({
       </div>
 
       {/* Error banner */}
-      {error && (
-        <div className="mx-4 mt-3 flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+      {error && isChatCheckRequired && (
+        <div className="mx-4 mt-3 shrink-0 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-100">
+          <div className="flex items-start gap-2">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <p className="font-semibold text-amber-200">
+                Simap yêu cầu xác thực Cloudflare Turnstile trước khi nhắn tin
+              </p>
+              <p className="leading-relaxed text-amber-100/85">
+                Cloudflare khóa widget xác thực theo đúng domain{' '}
+                <code className="rounded bg-zinc-950/60 px-1 py-0.5 text-amber-200">
+                  simap.mmlabs.online
+                </code>{' '}
+                nên không thể hiển thị hộp tick trong{' '}
+                <code className="rounded bg-zinc-950/60 px-1 py-0.5 text-amber-200">
+                  localhost
+                </code>
+                . Bạn hãy bấm xác thực trực tiếp trên tab Simap rồi gửi lại.
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <a
+                  href={config.simapBaseUrl || 'https://simap.mmlabs.online/'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-amber-400"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Mở Simap để xác thực
+                </a>
+                {input.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(input);
+                      setCopiedInput(true);
+                      setTimeout(() => setCopiedInput(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-zinc-900/80 px-2.5 py-1.5 text-xs font-medium text-amber-200 hover:bg-zinc-800"
+                  >
+                    {copiedInput ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                        Đã copy tin nhắn
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy tin nhắn đang gõ
+                      </>
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setError(null)}
+                  className="rounded-lg px-2 py-1.5 text-xs text-amber-300/80 hover:text-amber-100"
+                >
+                  Đóng
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {error && !isChatCheckRequired && (
+        <div className="mx-4 mt-3 flex shrink-0 items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
           <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
           <span>{error}</span>
         </div>
       )}
 
       {/* Messages Feed */}
-      <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
+      <div
+        ref={messagesContainerRef}
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4"
+      >
         {!status?.simapConnected ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-400/40 bg-amber-500/10 text-amber-300">
@@ -434,22 +513,22 @@ export default function RoomChatPanel({
                         insertMention(msg.author.memberId, msg.author.displayName)
                       }
                       title="Bấm để @mention người này"
-                      className="text-xs font-semibold text-sky-300 transition hover:text-sky-200 hover:underline"
+                      className="text-sm font-semibold text-sky-300 transition hover:text-sky-200 hover:underline"
                     >
                       {msg.author.displayName}
                     </button>
                   ) : (
-                    <span className="text-xs font-semibold text-emerald-300">
+                    <span className="text-sm font-semibold text-emerald-300">
                       {msg.author.displayName} (Bạn)
                     </span>
                   )}
-                  <span className="font-mono text-[10px] text-zinc-500">
+                  <span className="font-mono text-[0.75rem] text-zinc-500">
                     {time}
                   </span>
                 </div>
 
                 <div
-                  className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                  className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-[0.95rem] leading-relaxed whitespace-pre-wrap break-words ${
                     isSelf
                       ? 'rounded-tr-sm border border-emerald-500/30 bg-emerald-600/20 text-emerald-50'
                       : 'rounded-tl-sm border border-zinc-800 bg-zinc-950/90 text-zinc-100'
@@ -472,11 +551,10 @@ export default function RoomChatPanel({
             );
           })
         )}
-        <div ref={bottomRef} />
       </div>
 
       {/* Message Composer */}
-      <div className="relative border-t border-zinc-800 bg-zinc-950/75 p-3.5 rounded-b-2xl">
+      <div className="relative shrink-0 border-t border-zinc-800 bg-zinc-950/75 p-3.5 rounded-b-2xl">
         {showMentionPicker && (
           <div className="absolute bottom-full left-3.5 right-3.5 mb-2 rounded-xl border border-zinc-700 bg-zinc-900 p-2.5 shadow-2xl">
             <div className="mb-2 flex items-center gap-2">
@@ -492,14 +570,14 @@ export default function RoomChatPanel({
               <button
                 type="button"
                 onClick={() => setShowMentionPicker(false)}
-                className="text-[11px] text-zinc-400 hover:text-zinc-200"
+                className="text-[0.82rem] text-zinc-400 hover:text-zinc-200"
               >
                 Đóng
               </button>
             </div>
             <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
               {mentionResults.length === 0 ? (
-                <span className="text-[11px] text-zinc-500">
+                <span className="text-[0.82rem] text-zinc-500">
                   Không tìm thấy thành viên nào.
                 </span>
               ) : (
@@ -520,7 +598,7 @@ export default function RoomChatPanel({
 
         {showEmojiPicker && (
           <div className="absolute bottom-full left-3.5 mb-2 w-72 rounded-xl border border-zinc-700 bg-zinc-900 p-2.5 shadow-2xl">
-            <div className="mb-2 flex items-center justify-between text-[11px] text-zinc-400">
+            <div className="mb-2 flex items-center justify-between text-[0.82rem] text-zinc-400">
               <span>Chọn nhanh emoji</span>
               <button
                 type="button"

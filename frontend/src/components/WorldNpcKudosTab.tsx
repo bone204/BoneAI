@@ -331,7 +331,7 @@ export default function WorldNpcKudosTab({
               <span>🕵️‍♂️</span>
               Thám tử Bắt Skip Nhạc
             </div>
-            <p className="mt-0.5 text-[10px] text-zinc-400">
+            <p className="mt-0.5 text-[0.75rem] text-zinc-400">
               Đã bắt: {world?.stats.skipsDetected ?? 0} · Phí skip{' '}
               {world?.skipPrice ?? 2} 🍪
             </p>
@@ -344,7 +344,7 @@ export default function WorldNpcKudosTab({
                 npcSkipDetectiveEnabled: !npcSkipDetectiveEnabled,
               })
             }
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition disabled:opacity-50 ${
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[0.82rem] font-semibold transition disabled:opacity-50 ${
               npcSkipDetectiveEnabled
                 ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-200 hover:bg-rose-500/20 hover:border-rose-500/50 hover:text-rose-200'
                 : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-emerald-500/50 hover:bg-emerald-500/15 hover:text-emerald-200'
@@ -359,7 +359,7 @@ export default function WorldNpcKudosTab({
           </button>
         </div>
 
-        <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-2.5 py-2 text-[11px]">
+        <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-2.5 py-2 text-[0.82rem]">
           {world?.nowPlaying ? (
             <div className="flex items-center justify-between gap-2">
               <span className="truncate text-zinc-100">
@@ -371,7 +371,7 @@ export default function WorldNpcKudosTab({
                   </span>
                 )}
               </span>
-              <span className="shrink-0 font-mono text-[10px] text-emerald-400">
+              <span className="shrink-0 font-mono text-[0.75rem] text-emerald-400">
                 LIVE
               </span>
             </div>
@@ -386,10 +386,10 @@ export default function WorldNpcKudosTab({
           <div className="space-y-1.5">
             <label className="flex cursor-pointer items-center justify-between rounded-lg border border-zinc-800/80 bg-zinc-950/50 px-2.5 py-2">
               <div>
-                <p className="text-[11px] font-medium text-zinc-100">
+                <p className="text-[0.82rem] font-medium text-zinc-100">
                   📢 Tự nhắn bóc phốt lên khung chat phòng
                 </p>
-                <p className="text-[10px] text-zinc-400">
+                <p className="text-[0.75rem] text-zinc-400">
                   Tắt mục này để chỉ ghi log bí mật ở đây, không nhắn ra chat
                 </p>
               </div>
@@ -408,10 +408,10 @@ export default function WorldNpcKudosTab({
 
             <label className="flex cursor-pointer items-center justify-between rounded-lg border border-zinc-800/80 bg-zinc-950/50 px-2.5 py-2">
               <div>
-                <p className="text-[11px] font-medium text-zinc-100">
+                <p className="text-[0.82rem] font-medium text-zinc-100">
                   🎯 Chỉ nhắn chat khi bắt trúng nghi phạm Top 10
                 </p>
-                <p className="text-[10px] text-zinc-400">
+                <p className="text-[0.75rem] text-zinc-400">
                   Tắt mục này nếu muốn bot vẫn báo vui khi thủ phạm ngoài Top 10
                 </p>
               </div>
@@ -441,7 +441,7 @@ export default function WorldNpcKudosTab({
           <button
             type="button"
             onClick={() => void loadWorld(true)}
-            className="inline-flex items-center gap-1 text-[10px] text-amber-200/80 hover:text-amber-100"
+            className="inline-flex items-center gap-1 text-[0.75rem] text-amber-200/80 hover:text-amber-100"
           >
             <RefreshCw className="h-3 w-3" />
             Làm mới
@@ -451,7 +451,7 @@ export default function WorldNpcKudosTab({
         <div className="flex items-baseline justify-between">
           <span className="font-mono text-lg font-bold text-amber-100">
             {budget ? `${budget.remaining} / ${budget.weeklyBudget}` : '—'}
-            <span className="ml-1.5 text-[10px] font-normal text-amber-200/75">
+            <span className="ml-1.5 text-[0.75rem] font-normal text-amber-200/75">
               lượt còn tuần này (+{budget?.points ?? 5} 🍪/lượt)
             </span>
           </span>
@@ -471,7 +471,7 @@ export default function WorldNpcKudosTab({
             <p className="text-xs font-medium text-zinc-100">
               🤝 Tự trả lễ Kudos miễn phí
             </p>
-            <p className="text-[10px] text-zinc-400">
+            <p className="text-[0.75rem] text-zinc-400">
               Ai tặng Kudos cho bạn → tự tặng lại 1 lượt miễn phí (+5 🍪)
             </p>
           </div>
@@ -484,7 +484,7 @@ export default function WorldNpcKudosTab({
         </label>
 
         <div>
-          <label className="mb-1 block text-[10px] text-zinc-400">
+          <label className="mb-1 block text-[0.75rem] text-zinc-400">
             Lời nhắn kèm Kudos
           </label>
           <input
@@ -497,7 +497,7 @@ export default function WorldNpcKudosTab({
 
         {/* Search colleague to gift 1-click OR add to favorites */}
         <div>
-          <label className="mb-1 block text-[10px] text-zinc-400">
+          <label className="mb-1 block text-[0.75rem] text-zinc-400">
             Tìm đồng nghiệp (tặng nhanh 1-click hoặc thêm vào danh sách chia cuối ngày)
           </label>
           <div className="relative">
@@ -523,14 +523,14 @@ export default function WorldNpcKudosTab({
                       type="button"
                       disabled={busy}
                       onClick={() => void handleSendOneKudos(m.id, m.displayName)}
-                      className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-medium text-amber-200 hover:bg-amber-500/30"
+                      className="rounded bg-amber-500/20 px-2 py-0.5 text-[0.75rem] font-medium text-amber-200 hover:bg-amber-500/30"
                     >
                       Tặng ngay
                     </button>
                     <button
                       type="button"
                       onClick={() => addFavorite(m.id, m.displayName)}
-                      className="rounded bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-700"
+                      className="rounded bg-zinc-800 px-2 py-0.5 text-[0.75rem] text-zinc-300 hover:bg-zinc-700"
                     >
                       + Bạn thân
                     </button>
@@ -547,7 +547,7 @@ export default function WorldNpcKudosTab({
             {favoriteIds.map((id) => (
               <span
                 key={id}
-                className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-200"
+                className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[0.75rem] text-amber-200"
               >
                 {favoriteNames[id] || id.slice(0, 8)}
                 <button
@@ -564,7 +564,7 @@ export default function WorldNpcKudosTab({
         )}
 
         <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 px-2.5 py-2">
-          <label className="flex cursor-pointer items-center gap-2 text-[11px] text-zinc-200">
+          <label className="flex cursor-pointer items-center gap-2 text-[0.82rem] text-zinc-200">
             <input
               type="checkbox"
               checked={kudosDailyDistributeEnabled}
@@ -583,9 +583,9 @@ export default function WorldNpcKudosTab({
                 setKudosDailyDistributeHour(Number(e.target.value) || 17)
               }
               title="Giờ tự chia"
-              className="w-11 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-center text-[11px]"
+              className="w-11 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-center text-[0.82rem]"
             />
-            <span className="text-[10px] text-zinc-500">h ·</span>
+            <span className="text-[0.75rem] text-zinc-500">h ·</span>
             <input
               type="number"
               min={1}
@@ -595,9 +595,9 @@ export default function WorldNpcKudosTab({
                 setKudosDailyDistributeMaxPerDay(Number(e.target.value) || 5)
               }
               title="Số lượt chia mỗi ngày"
-              className="w-11 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-center text-[11px]"
+              className="w-11 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-center text-[0.82rem]"
             />
-            <span className="text-[10px] text-zinc-500">lượt</span>
+            <span className="text-[0.75rem] text-zinc-500">lượt</span>
           </div>
         </div>
 
@@ -606,7 +606,7 @@ export default function WorldNpcKudosTab({
             type="button"
             disabled={busy || !simapConnected}
             onClick={handleDistributeNow}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-[0.82rem] font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
           >
             <Gift className="h-3.5 w-3.5" />
             Chia ngay {kudosDailyDistributeMaxPerDay} Kudos miễn phí cho danh sách bạn thân
@@ -621,7 +621,7 @@ export default function WorldNpcKudosTab({
             <SmilePlus className="h-4 w-4" />
             NPC Sống trên Bản Đồ Pixel
           </span>
-          <span className="text-[10px] text-zinc-500">
+          <span className="text-[0.75rem] text-zinc-500">
             Tủ đồ: {world?.unlockedItemsCount ?? 0} món
           </span>
         </div>
@@ -647,10 +647,10 @@ export default function WorldNpcKudosTab({
         <div className="space-y-1.5">
           <label className="flex cursor-pointer items-center justify-between rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-2.5 py-2">
             <div>
-              <p className="text-[11px] font-medium text-zinc-100">
+              <p className="text-[0.82rem] font-medium text-zinc-100">
                 🪞 Gương soi Emote
               </p>
-              <p className="text-[10px] text-zinc-500">
+              <p className="text-[0.75rem] text-zinc-500">
                 Ai trong phòng thả emote gì → nhân vật bạn tự đáp lại y hệt
               </p>
             </div>
@@ -664,10 +664,10 @@ export default function WorldNpcKudosTab({
 
           <label className="flex cursor-pointer items-center justify-between rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-2.5 py-2">
             <div>
-              <p className="text-[11px] font-medium text-zinc-100">
+              <p className="text-[0.82rem] font-medium text-zinc-100">
                 👋 Vẫy tay chào người mới vào phòng
               </p>
-              <p className="text-[10px] text-zinc-500">
+              <p className="text-[0.75rem] text-zinc-500">
                 Tự thả 👋 trên map khi đồng nghiệp vừa check-in vào phòng
               </p>
             </div>
@@ -681,10 +681,10 @@ export default function WorldNpcKudosTab({
 
           <label className="flex cursor-pointer items-center justify-between rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-2.5 py-2">
             <div>
-              <p className="text-[11px] font-medium text-zinc-100">
+              <p className="text-[0.82rem] font-medium text-zinc-100">
                 🏆 Ăn mừng trên map khi thắng Kéo Búa Bao
               </p>
-              <p className="text-[10px] text-zinc-500">
+              <p className="text-[0.75rem] text-zinc-500">
                 Thả ❤️ / 👍 ăn mừng ngay cạnh sàn đấu sau mỗi trận thắng
               </p>
             </div>
@@ -697,7 +697,7 @@ export default function WorldNpcKudosTab({
           </label>
 
           <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-2.5 py-2">
-            <label className="flex cursor-pointer items-center gap-2 text-[11px] text-zinc-100">
+            <label className="flex cursor-pointer items-center gap-2 text-[0.82rem] text-zinc-100">
               <input
                 type="checkbox"
                 checked={npcAutoOutfit}
@@ -717,16 +717,16 @@ export default function WorldNpcKudosTab({
                     Math.max(5, Number(e.target.value) || 30),
                   )
                 }
-                className="w-12 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-center text-[11px]"
+                className="w-12 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-center text-[0.82rem]"
               />
-              <span className="text-[10px] text-zinc-500">phút</span>
+              <span className="text-[0.75rem] text-zinc-500">phút</span>
             </div>
           </div>
         </div>
 
         {/* 1-Click Official Simap Status Buttons + Instant Outfit Swap */}
         <div>
-          <p className="mb-1.5 text-[10px] text-zinc-400">
+          <p className="mb-1.5 text-[0.75rem] text-zinc-400">
             Trạng thái nhân vật trên Simap (1-click)
           </p>
           <div className="grid grid-cols-5 gap-1.5">
@@ -751,7 +751,7 @@ export default function WorldNpcKudosTab({
           type="button"
           disabled={busy || !simapConnected}
           onClick={handleRotateOutfit}
-          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/15 px-3 py-1.5 text-[11px] font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-40"
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/15 px-3 py-1.5 text-[0.82rem] font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-40"
         >
           <Shirt className="h-3.5 w-3.5" />
           🎲 Đổi trang phục ngẫu nhiên từ tủ đồ ngay
@@ -759,7 +759,7 @@ export default function WorldNpcKudosTab({
       </div>
 
       {error && (
-        <div className="flex items-start gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-200">
+        <div className="flex items-start gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[0.82rem] text-rose-200">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
           <span>{error}</span>
         </div>
@@ -799,7 +799,7 @@ export default function WorldNpcKudosTab({
                 await botApi.clearWorldLogs();
                 await loadWorld(false);
               }}
-              className="inline-flex items-center gap-1 text-[10px] text-zinc-400 hover:text-zinc-200"
+              className="inline-flex items-center gap-1 text-[0.75rem] text-zinc-400 hover:text-zinc-200"
             >
               <Trash2 className="h-3 w-3" />
               Xóa
@@ -808,7 +808,7 @@ export default function WorldNpcKudosTab({
         </div>
         <div className="max-h-40 space-y-1.5 overflow-y-auto pr-0.5">
           {!world?.logs?.length ? (
-            <p className="rounded-xl border border-dashed border-zinc-800 p-3.5 text-center text-[11px] text-zinc-500">
+            <p className="rounded-xl border border-dashed border-zinc-800 p-3.5 text-center text-[0.82rem] text-zinc-500">
               Chưa có hoạt động NPC/Kudos nào. Thử bấm 1 nút Emote hoặc Đổi trang phục ở trên xem!
             </p>
           ) : (
@@ -821,7 +821,7 @@ export default function WorldNpcKudosTab({
               return (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/70 px-2.5 py-1.5 text-[11px] text-zinc-200"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/70 px-2.5 py-1.5 text-[0.82rem] text-zinc-200"
                 >
                   <span className="leading-snug">{item.message}</span>
                   <span className="shrink-0 font-mono text-[9px] text-zinc-500">

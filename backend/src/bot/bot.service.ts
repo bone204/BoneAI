@@ -24,6 +24,11 @@ import {
   BotStatusSnapshot,
   RoomStreamState,
 } from './bot.types';
+import {
+  RoomMusicSnapshot,
+  SimapMusicLibraryResponse,
+  SimapRoomMusicState,
+} from '../world/world.types';
 
 interface RoomWatcher {
   roomId: string;
@@ -43,7 +48,7 @@ interface RoomWatcher {
 }
 
 export interface DashboardStreamEvent {
-  type: 'status' | 'activity' | 'chat' | 'ping';
+  type: 'status' | 'activity' | 'chat' | 'music' | 'ping';
   payload: unknown;
 }
 
@@ -619,6 +624,10 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
                 watcher.roomId,
                 watcher.roomName,
               );
+              this.events$.next({
+                type: 'music',
+                payload: { roomId: watcher.roomId, timestamp: Date.now() },
+              });
             }
           },
           onError: (err) => {
@@ -1429,6 +1438,244 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     }
     const first = this.roomsCache.keys().next().value;
     return first || null;
+  }
+
+  // --- Simap Room Music Lounge & Jukebox Proxy ---
+
+  async getRoomMusicSnapshot(roomId: string): Promise<RoomMusicSnapshot> {
+    const [state, settings, pointsMe, kudosBudget] = await Promise.all([
+      this.simapService.getRoomMusic(roomId),
+      this.simapService.getPointsSettings().catch(() => null),
+      this.simapService.getMyPoints().catch(() => null),
+      this.simapService.getKudosBudget().catch(() => null),
+    ]);
+
+    const balance =
+      typeof pointsMe?.balance === 'number'
+        ? pointsMe.balance
+        : typeof pointsMe?.points === 'number'
+          ? pointsMe.points
+          : typeof kudosBudget?.points === 'number'
+            ? kudosBudget.points
+            : null;
+
+    return {
+      state,
+      settings,
+      balance,
+      fetchedAtMs: Date.now(),
+    };
+  }
+
+  async getMusicLibrary(): Promise<SimapMusicLibraryResponse> {
+    return this.simapService.getMusicTracks();
+  }
+
+  async getMusicTrackAudio(trackId: string) {
+    return this.simapService.getMusicTrackAudio(trackId);
+  }
+
+  async addTrackToQueue(
+    roomId: string,
+    trackId: string,
+    expectedPrice?: number | null,
+  ): Promise<RoomMusicSnapshot> {
+    const state = await this.simapService.addRoomMusicQueue(roomId, trackId, {
+      requestId: crypto.randomUUID(),
+      expectedPrice:
+        typeof expectedPrice === 'number' ? expectedPrice : undefined,
+    });
+    this.events$.next({
+      type: 'music',
+      payload: { roomId, timestamp: Date.now() },
+    });
+    const [settings, pointsMe, kudosBudget] = await Promise.all([
+      this.simapService.getPointsSettings().catch(() => null),
+      this.simapService.getMyPoints().catch(() => null),
+      this.simapService.getKudosBudget().catch(() => null),
+    ]);
+    const balance =
+      typeof pointsMe?.balance === 'number'
+        ? pointsMe.balance
+        : typeof pointsMe?.points === 'number'
+          ? pointsMe.points
+          : typeof kudosBudget?.points === 'number'
+            ? kudosBudget.points
+            : null;
+    return { state, settings, balance, fetchedAtMs: Date.now() };
+  }
+
+  async skipCurrentQueueTrack(
+    roomId: string,
+    queueItemId: string,
+    expectedPrice?: number | null,
+  ): Promise<RoomMusicSnapshot & { skipped: boolean }> {
+    const res = await this.simapService.skipRoomMusicQueue(roomId, queueItemId, {
+      expectedPrice:
+        typeof expectedPrice === 'number' ? expectedPrice : undefined,
+    });
+    this.events$.next({
+      type: 'music',
+      payload: { roomId, timestamp: Date.now() },
+    });
+    const [settings, pointsMe, kudosBudget] = await Promise.all([
+      this.simapService.getPointsSettings().catch(() => null),
+      this.simapService.getMyPoints().catch(() => null),
+      this.simapService.getKudosBudget().catch(() => null),
+    ]);
+    const balance =
+      typeof pointsMe?.balance === 'number'
+        ? pointsMe.balance
+        : typeof pointsMe?.points === 'number'
+          ? pointsMe.points
+          : typeof kudosBudget?.points === 'number'
+            ? kudosBudget.points
+            : null;
+    return {
+      state: res,
+      skipped: Boolean(res.skipped),
+      settings,
+      balance,
+      fetchedAtMs: Date.now(),
+    };
+  }
+
+  async removeQueueTrack(
+    roomId: string,
+    queueItemId: string,
+  ): Promise<RoomMusicSnapshot> {
+    const state = await this.simapService.removeRoomMusicQueue(
+      roomId,
+      queueItemId,
+    );
+    this.events$.next({
+      type: 'music',
+      payload: { roomId, timestamp: Date.now() },
+    });
+    const [settings, pointsMe, kudosBudget] = await Promise.all([
+      this.simapService.getPointsSettings().catch(() => null),
+      this.simapService.getMyPoints().catch(() => null),
+      this.simapService.getKudosBudget().catch(() => null),
+    ]);
+    const balance =
+      typeof pointsMe?.balance === 'number'
+        ? pointsMe.balance
+        : typeof pointsMe?.points === 'number'
+          ? pointsMe.points
+          : typeof kudosBudget?.points === 'number'
+            ? kudosBudget.points
+            : null;
+    return { state, settings, balance, fetchedAtMs: Date.now() };
+  }
+
+  async uploadTrackToQueue(
+    roomId: string,
+    fileBuffer: Buffer,
+    opts: {
+      title: string;
+      artist?: string;
+      licence?: string;
+      expectedPrice?: number | null;
+    },
+  ): Promise<{
+    track: { id: string; title: string; artist?: string | null; durationMs: number };
+    snapshot: RoomMusicSnapshot;
+  }> {
+    const uploaded = await this.simapService.uploadRoomMusicQueue(
+      roomId,
+      fileBuffer,
+      {
+        title: opts.title,
+        artist: opts.artist,
+        licence: opts.licence,
+        requestId: crypto.randomUUID(),
+        expectedPrice:
+          typeof opts.expectedPrice === 'number' ? opts.expectedPrice : undefined,
+      },
+    );
+    this.events$.next({
+      type: 'music',
+      payload: { roomId, timestamp: Date.now() },
+    });
+    const snapshot = uploaded.state
+      ? {
+          state: uploaded.state,
+          settings: await this.simapService.getPointsSettings().catch(() => null),
+          balance: await this.simapService
+            .getMyPoints()
+            .then((p) =>
+              typeof p?.balance === 'number'
+                ? p.balance
+                : typeof p?.points === 'number'
+                  ? p.points
+                  : null,
+            )
+            .catch(() => null),
+          fetchedAtMs: Date.now(),
+        }
+      : await this.getRoomMusicSnapshot(roomId);
+    return { track: uploaded.track, snapshot };
+  }
+
+  async deleteOwnTrack(trackId: string): Promise<{ id: string }> {
+    return this.simapService.deleteMusicTrack(trackId);
+  }
+
+  async controlJukebox(
+    roomId: string,
+    action: 'play' | 'pause' | 'skip' | 'pick' | 'add' | 'remove',
+    params: { trackId?: string; currentTrackId?: string | null } = {},
+  ): Promise<RoomMusicSnapshot> {
+    let state: SimapRoomMusicState;
+    switch (action) {
+      case 'play':
+        state = await this.simapService.jukeboxPlay(roomId);
+        break;
+      case 'pause':
+        state = await this.simapService.jukeboxPause(roomId);
+        break;
+      case 'skip':
+        if (!params.trackId) throw new Error('Thiếu trackId để skip.');
+        state = await this.simapService.jukeboxSkip(roomId, params.trackId);
+        break;
+      case 'pick':
+        if (!params.trackId) throw new Error('Thiếu trackId để phát.');
+        state = await this.simapService.jukeboxPick(
+          roomId,
+          params.currentTrackId ?? null,
+          params.trackId,
+        );
+        break;
+      case 'add':
+        if (!params.trackId) throw new Error('Thiếu trackId để thêm.');
+        state = await this.simapService.jukeboxAddPlaylist(
+          roomId,
+          params.trackId,
+        );
+        break;
+      case 'remove':
+        if (!params.trackId) throw new Error('Thiếu trackId để xóa.');
+        state = await this.simapService.jukeboxRemovePlaylist(
+          roomId,
+          params.trackId,
+        );
+        break;
+    }
+    this.events$.next({
+      type: 'music',
+      payload: { roomId, timestamp: Date.now() },
+    });
+    const [settings, pointsMe] = await Promise.all([
+      this.simapService.getPointsSettings().catch(() => null),
+      this.simapService.getMyPoints().catch(() => null),
+    ]);
+    const balance =
+      typeof pointsMe?.balance === 'number'
+        ? pointsMe.balance
+        : typeof pointsMe?.points === 'number'
+          ? pointsMe.points
+          : null;
+    return { state, settings, balance, fetchedAtMs: Date.now() };
   }
 
   private addActivity(

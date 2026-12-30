@@ -9,6 +9,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import * as express from 'express';
 import { AppModule } from './app.module';
 
 @Catch()
@@ -40,6 +41,14 @@ class FriendlyExceptionFilter implements ExceptionFilter {
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule);
+
+  app.use(express.json({ limit: '25mb' }));
+  app.use(
+    express.raw({
+      type: ['audio/mpeg', 'audio/*', 'application/octet-stream'],
+      limit: '25mb',
+    }),
+  );
 
   app.useGlobalFilters(new FriendlyExceptionFilter());
 

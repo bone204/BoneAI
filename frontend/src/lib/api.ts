@@ -286,6 +286,83 @@ export interface WorldStatusSnapshot {
   logs: WorldLogEntry[];
 }
 
+export interface SimapMusicTrack {
+  id: string;
+  title: string;
+  artist?: string | null;
+  durationMs: number;
+}
+
+export interface SimapMusicLibraryTrack extends SimapMusicTrack {
+  hidden?: boolean;
+  own?: boolean;
+  uploadedByMe?: boolean;
+  canDelete?: boolean;
+  licence?: string | null;
+  sizeBytes?: number;
+  uploadedAt?: string;
+  uploadedByName?: string | null;
+  uploadedByDeactivated?: boolean;
+  uploadedBy?: {
+    memberId?: string;
+    name: string;
+    deactivated?: boolean;
+  } | null;
+}
+
+export interface SimapMusicLibraryResponse {
+  tracks: SimapMusicLibraryTrack[];
+  usedBytes: number;
+  limitBytes: number;
+  memberQuota?: {
+    used?: number;
+    limit?: number;
+    usedBytes?: number;
+    limitBytes?: number;
+  } | null;
+}
+
+export interface SimapMusicQueueItem {
+  id: string;
+  track: SimapMusicTrack;
+  addedBy?: {
+    memberId: string;
+    name: string;
+  } | null;
+  uploadedBy?: {
+    name: string;
+    deactivated?: boolean;
+  } | null;
+  uploadedAt?: string;
+}
+
+export interface SimapRoomMusicState {
+  roomId: string;
+  source?: string;
+  hasJukebox?: boolean;
+  status: 'stopped' | 'playing' | 'paused';
+  track: SimapMusicTrack | null;
+  startedAtMs?: number | null;
+  pausedOffsetMs?: number | null;
+  serverTimeMs?: number;
+  playlist?: SimapMusicTrack[];
+  queue?: SimapMusicQueueItem[];
+}
+
+export interface SimapPointsSettings {
+  enabled: boolean;
+  musicUploadPrice?: number;
+  musicQueuePrice?: number;
+  musicSkipPrice?: number;
+}
+
+export interface RoomMusicSnapshot {
+  state: SimapRoomMusicState;
+  settings: SimapPointsSettings | null;
+  balance: number | null;
+  fetchedAtMs: number;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
@@ -440,4 +517,99 @@ export const botApi = {
     }),
   clearWorldLogs: () =>
     request<{ ok: boolean }>('/api/bot/world/logs', { method: 'DELETE' }),
+  getRoomMusic: (roomId: string) =>
+    request<RoomMusicSnapshot>(
+      `/api/bot/music/rooms/${encodeURIComponent(roomId)}`,
+    ),
+  getMusicTracks: () =>
+    request<SimapMusicLibraryResponse>('/api/bot/music/tracks'),
+  getMusicTrackAudioUrl: (trackId: string) =>
+    `${API_BASE_URL}/api/bot/music/tracks/${encodeURIComponent(trackId)}/audio`,
+  addMusicQueueTrack: (
+    roomId: string,
+    trackId: string,
+    expectedPrice?: number | null,
+  ) =>
+    request<RoomMusicSnapshot>(
+      `/api/bot/music/rooms/${encodeURIComponent(roomId)}/queue`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          trackId,
+          ...(typeof expectedPrice === 'number' ? { expectedPrice } : {}),
+        }),
+      },
+    ),
+  skipMusicQueueTrack: (
+    roomId: string,
+    itemId: string,
+    expectedPrice?: number | null,
+  ) =>
+    request<RoomMusicSnapshot & { skipped: boolean }>(
+      `/api/bot/music/rooms/${encodeURIComponent(roomId)}/queue/${encodeURIComponent(itemId)}/skip`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(typeof expectedPrice === 'number' ? { expectedPrice } : {}),
+        }),
+      },
+    ),
+  removeMusicQueueTrack: (roomId: string, itemId: string) =>
+    request<RoomMusicSnapshot>(
+      `/api/bot/music/rooms/${encodeURIComponent(roomId)}/queue/${encodeURIComponent(itemId)}`,
+      { method: 'DELETE' },
+    ),
+  uploadMusicQueueTrack: async (
+    roomId: string,
+    file: File,
+    opts: {
+      title: string;
+      artist?: string;
+      licence?: string;
+      expectedPrice?: number | null;
+    },
+  ): Promise<{ track: SimapMusicTrack; snapshot: RoomMusicSnapshot }> => {
+    const params = new URLSearchParams();
+    params.set('title', opts.title.trim());
+    if (opts.artist?.trim()) params.set('artist', opts.artist.trim());
+    if (opts.licence?.trim()) params.set('licence', opts.licence.trim());
+    if (typeof opts.expectedPrice === 'number') {
+      params.set('expectedPrice', String(opts.expectedPrice));
+    }
+    const rawBytes = await file.arrayBuffer();
+    const res = await fetch(
+      `${API_BASE_URL}/api/bot/music/rooms/${encodeURIComponent(roomId)}/queue/upload?${params.toString()}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'audio/mpeg' },
+        body: rawBytes,
+        cache: 'no-store',
+      },
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg =
+        (data as { message?: string | string[] })?.message ||
+        `HTTP ${res.status}`;
+      throw new Error(Array.isArray(msg) ? msg.join(', ') : msg);
+    }
+    return data as { track: SimapMusicTrack; snapshot: RoomMusicSnapshot };
+  },
+  deleteOwnMusicTrack: (trackId: string) =>
+    request<{ id: string }>(
+      `/api/bot/music/tracks/${encodeURIComponent(trackId)}`,
+      { method: 'DELETE' },
+    ),
+  controlJukebox: (
+    roomId: string,
+    action: 'play' | 'pause' | 'skip' | 'pick' | 'add' | 'remove',
+    body: { trackId?: string; currentTrackId?: string | null } = {},
+  ) =>
+    request<RoomMusicSnapshot>(
+      `/api/bot/music/rooms/${encodeURIComponent(roomId)}/jukebox/${action}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
 };

@@ -19,6 +19,9 @@ import {
   SimapEmoteKey,
   SimapKudosBudget,
   SimapLook,
+  SimapMusicLibraryResponse,
+  SimapMusicTrack,
+  SimapPointsMeResponse,
   SimapPointsRankingResponse,
   SimapPointsSettings,
   SimapRoomEmotesResponse,
@@ -46,6 +49,14 @@ export interface SimapSseHandlers {
 export class SimapService {
   private readonly logger = new Logger(SimapService.name);
   private refreshInFlight: Promise<string> | null = null;
+  private readonly audioCache = new Map<
+    string,
+    { buffer: Buffer; contentType: string; cachedAt: number }
+  >();
+  private readonly audioInFlight = new Map<
+    string,
+    Promise<{ buffer: Buffer; contentType: string } | null>
+  >();
 
   constructor(private readonly configService: AppConfigService) {}
 
@@ -569,6 +580,444 @@ export class SimapService {
     return this.apiRequest<SimapRoomMusicState>(
       `/api/rooms/${encodeURIComponent(roomId)}/music`,
       { method: 'GET' },
+    );
+  }
+
+  async getMusicTracks(): Promise<SimapMusicLibraryResponse> {
+    return this.apiRequest<SimapMusicLibraryResponse>('/api/music/tracks', {
+      method: 'GET',
+    });
+  }
+
+  async getMusicTrackAudio(
+    trackId: string,
+  ): Promise<{ buffer: Buffer; contentType: string } | null> {
+    const now = Date.now();
+    const cached = this.audioCache.get(trackId);
+    if (cached && now - cached.cachedAt < 15 * 60_000) {
+      // Refresh LRU order
+      this.audioCache.delete(trackId);
+      this.audioCache.set(trackId, cached);
+      return { buffer: cached.buffer, contentType: cached.contentType };
+    }
+
+    const existing = this.audioInFlight.get(trackId);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = (async () => {
+      const cfg = this.configService.get();
+      const token = await this.getValidAccessToken();
+      const url = `${cfg.simapBaseUrl}/api/music/tracks/${encodeURIComponent(trackId)}/audio`;
+
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        signal: AbortSignal.timeout(45_000),
+      });
+
+      if (!res.ok) return null;
+      const arrayBuf = await res.arrayBuffer();
+      const entry = {
+        buffer: Buffer.from(arrayBuf),
+        contentType: res.headers.get('content-type') || 'audio/mpeg',
+        cachedAt: Date.now(),
+      };
+
+      this.audioCache.set(trackId, entry);
+      if (this.audioCache.size > 8) {
+        const oldestKey = this.audioCache.keys().next().value;
+        if (oldestKey) this.audioCache.delete(oldestKey);
+      }
+      return { buffer: entry.buffer, contentType: entry.contentType };
+    })().finally(() => {
+      this.audioInFlight.delete(trackId);
+    });
+
+    this.audioInFlight.set(trackId, promise);
+    return promise;
+  }
+
+  async getMyPoints(): Promise<SimapPointsMeResponse> {
+    return this.apiRequest<SimapPointsMeResponse>('/api/points/me', {
+      method: 'GET',
+    });
+  }
+
+  async addRoomMusicQueue(
+    roomId: string,
+    trackId: string,
+    opts: { requestId: string; expectedPrice?: number | null },
+  ): Promise<SimapRoomMusicState> {
+    const body: Record<string, unknown> = {
+      trackId,
+      requestId: opts.requestId,
+    };
+    if (typeof opts.expectedPrice === 'number') {
+      body.expectedPrice = opts.expectedPrice;
+    }
+    return this.apiRequest<SimapRoomMusicState>(
+      `/api/rooms/${encodeURIComponent(roomId)}/music/queue`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+    );
+  }
+
+  async skipRoomMusicQueue(
+    roomId: string,
+    queueItemId: string,
+    opts: { expectedPrice?: number | null } = {},
+  ): Promise<SimapRoomMusicState & { skipped?: boolean }> {
+    const body: Record<string, unknown> = {};
+    if (typeof opts.expectedPrice === 'number') {
+      body.expectedPrice = opts.expectedPrice;
+    }
+    return this.apiRequest<SimapRoomMusicState & { skipped?: boolean }>(
+      `/api/rooms/${encodeURIComponent(roomId)}/music/queue/${encodeURIComponent(queueItemId)}/skip`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+    );
+  }
+
+  async removeRoomMusicQueue(
+    roomId: string,
+    queueItemId: string,
+  ): Promise<SimapRoomMusicState> {
+    return this.apiRequest<SimapRoomMusicState>(
+      `/api/rooms/${encodeURIComponent(roomId)}/music/queue/${encodeURIComponent(queueItemId)}`,
+      { method: 'DELETE' },
+    );
+  }
+
+  async uploadRoomMusicQueue(
+    roomId: string,
+    fileBuffer: Buffer,
+    opts: {
+      title: string;
+      artist?: string;
+      licence?: string;
+      requestId: string;
+      expectedPrice?: number | null;
+    },
+  ): Promise<{ track: SimapMusicTrack; state?: SimapRoomMusicState | null }> {
+    const headerHex = fileBuffer.subarray(0, 12).toString('hex');
+    const detectedFormat = this.detectAudioContainer(fileBuffer);
+    const id3Info = this.inspectId3v2Tag(fileBuffer);
+
+    this.logger.log(
+      `Uploading music track "${opts.title}" (${fileBuffer.length} bytes, detected=${detectedFormat}, id3Bytes=${id3Info?.totalTagBytes ?? 0}, magic=${headerHex})`,
+    );
+
+    // Simap's server-side MP3 parser can reject MP3s with oversized ID3v2 tags (e.g. > 64KB cover art).
+    // Stripping the ID3v2 metadata/cover-art prefix leaves pure lossless MPEG audio frames untouched.
+    let payloadToSend = fileBuffer;
+    if (id3Info && id3Info.totalTagBytes > 32_768 && id3Info.audioOffset > 0) {
+      payloadToSend = fileBuffer.subarray(id3Info.audioOffset);
+      this.logger.log(
+        `Stripped large ID3v2 tag (${id3Info.audioOffset} bytes) before upload -> pure MP3 ${payloadToSend.length} bytes (magic=${payloadToSend.subarray(0, 8).toString('hex')})`,
+      );
+    }
+
+    const attempt = await this.postRoomMusicUpload(roomId, payloadToSend, opts);
+    if (attempt.ok) {
+      return attempt.data;
+    }
+
+    // Fallback: if Simap still returned audio_invalid and we haven't stripped a smaller ID3v2 tag yet, retry stripped
+    if (
+      attempt.rawCode === 'audio_invalid' &&
+      payloadToSend === fileBuffer &&
+      id3Info &&
+      id3Info.audioOffset > 0
+    ) {
+      const stripped = fileBuffer.subarray(id3Info.audioOffset);
+      this.logger.log(
+        `Simap returned audio_invalid; retrying after stripping ID3v2 tag (${id3Info.audioOffset} bytes) -> ${stripped.length} bytes (magic=${stripped.subarray(0, 8).toString('hex')})`,
+      );
+      const retry = await this.postRoomMusicUpload(roomId, stripped, opts);
+      if (retry.ok) {
+        return retry.data;
+      }
+      this.throwFriendlyUploadError(
+        retry.rawCode,
+        retry.rawMsg,
+        this.detectAudioContainer(stripped),
+      );
+    }
+
+    this.throwFriendlyUploadError(
+      attempt.rawCode,
+      attempt.rawMsg,
+      detectedFormat,
+    );
+  }
+
+  private async postRoomMusicUpload(
+    roomId: string,
+    payload: Buffer,
+    opts: {
+      title: string;
+      artist?: string;
+      licence?: string;
+      requestId: string;
+      expectedPrice?: number | null;
+    },
+  ): Promise<
+    | {
+        ok: true;
+        data: { track: SimapMusicTrack; state?: SimapRoomMusicState | null };
+      }
+    | { ok: false; status: number; rawCode: string; rawMsg: string }
+  > {
+    const params = new URLSearchParams();
+    params.set('title', opts.title.trim());
+    if (opts.artist?.trim()) {
+      params.set('artist', opts.artist.trim());
+    }
+    if (opts.licence?.trim()) {
+      params.set('licence', opts.licence.trim());
+    }
+    params.set('requestId', opts.requestId);
+    if (typeof opts.expectedPrice === 'number') {
+      params.set('expectedPrice', String(opts.expectedPrice));
+    }
+
+    const cfg = this.configService.get();
+    const token = await this.getValidAccessToken();
+    const url = `${cfg.simapBaseUrl}/api/rooms/${encodeURIComponent(roomId)}/music/queue/upload?${params.toString()}`;
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'content-type': 'audio/mpeg',
+      },
+      body: new Uint8Array(payload),
+      signal: AbortSignal.timeout(60_000),
+    });
+
+    const text = await res.text();
+    let parsed: unknown = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = text;
+    }
+
+    if (!res.ok) {
+      this.logger.warn(
+        `Simap upload failed HTTP ${res.status}: ${text.slice(0, 300)}`,
+      );
+      const errObj = parsed as {
+        error?: string | { code?: string; message?: string };
+        message?: string;
+        code?: string;
+      } | null;
+      const nested =
+        errObj?.error && typeof errObj.error === 'object' ? errObj.error : null;
+      const rawCode =
+        nested?.code ||
+        errObj?.code ||
+        (typeof errObj?.error === 'string' ? errObj.error : '') ||
+        '';
+      const rawMsg =
+        nested?.message ||
+        errObj?.message ||
+        rawCode ||
+        `Upload nhạc thất bại HTTP ${res.status}`;
+      return { ok: false, status: res.status, rawCode, rawMsg };
+    }
+
+    return {
+      ok: true,
+      data: parsed as {
+        track: SimapMusicTrack;
+        state?: SimapRoomMusicState | null;
+      },
+    };
+  }
+
+  private throwFriendlyUploadError(
+    rawCode: string,
+    rawMsg: string,
+    detectedFormat: string,
+  ): never {
+    if (rawCode === 'audio_invalid') {
+      const formatHint =
+        detectedFormat !== 'mp3'
+          ? ` (File của bạn thực chất là định dạng ${detectedFormat.toUpperCase()}, không phải MP3 chuẩn!)`
+          : ' (File MP3 bị lỗi header hoặc codec không được Simap hỗ trợ.)';
+      throw new Error(
+        `File không phải MP3 hợp lệ${formatHint} Hãy convert sang MP3 chuẩn (CBR/VBR) rồi thử lại.`,
+      );
+    }
+
+    const friendlyMap: Record<string, string> = {
+      audio_too_large: 'File nhạc vượt quá giới hạn dung lượng (tối đa 15 MB).',
+      audio_too_long: 'Bài hát dài quá giới hạn cho phép (tối đa 10 phút).',
+      licence_not_confirmed: 'Chưa xác nhận bản quyền sử dụng file nhạc.',
+      not_enough_points: 'Không đủ bánh quy 🍪 để upload & thêm bài vào hàng đợi.',
+      queue_full: 'Hàng đợi nhạc đang đầy, hãy đợi bớt bài rồi thử lại.',
+      queue_limit: 'Bạn đã đạt giới hạn số bài chờ trong hàng đợi.',
+      already_queued: 'Bài hát này đã có trong hàng đợi rồi.',
+      library_full: 'Thư viện nhạc văn phòng đã đầy dung lượng.',
+      member_quota: 'Bạn đã dùng hết hạn mức upload nhạc cá nhân.',
+      not_checked_in_here:
+        'Bạn cần check-in vào phòng này trên Simap trước khi upload/thêm nhạc.',
+      not_checked_in: 'Bạn cần check-in trên Simap trước khi thực hiện thao tác này.',
+    };
+
+    throw new Error(friendlyMap[rawCode] || rawMsg);
+  }
+
+  private inspectId3v2Tag(
+    buf: Buffer,
+  ): { totalTagBytes: number; audioOffset: number } | null {
+    if (buf.length < 10) return null;
+    if (buf[0] !== 0x49 || buf[1] !== 0x44 || buf[2] !== 0x33) return null; // "ID3"
+    if (
+      (buf[6] & 0x80) !== 0 ||
+      (buf[7] & 0x80) !== 0 ||
+      (buf[8] & 0x80) !== 0 ||
+      (buf[9] & 0x80) !== 0
+    ) {
+      return null;
+    }
+    const flags = buf[5];
+    const hasFooter = (flags & 0x10) !== 0;
+    const bodySize =
+      (buf[6] << 21) | (buf[7] << 14) | (buf[8] << 7) | buf[9];
+    const totalTagBytes = 10 + bodySize + (hasFooter ? 10 : 0);
+    if (totalTagBytes >= buf.length - 4) return null;
+
+    // Skip optional null padding right after ID3v2 tag to find first MPEG frame sync
+    let offset = totalTagBytes;
+    const maxScan = Math.min(buf.length - 2, totalTagBytes + 4096);
+    while (offset < maxScan && buf[offset] === 0x00) {
+      offset++;
+    }
+    // If not yet at 0xFF 0xE0..0xFF sync, scan briefly for first valid frame sync
+    while (
+      offset < maxScan &&
+      !(buf[offset] === 0xff && (buf[offset + 1] & 0xe0) === 0xe0)
+    ) {
+      offset++;
+    }
+    if (
+      offset >= buf.length - 4 ||
+      !(buf[offset] === 0xff && (buf[offset + 1] & 0xe0) === 0xe0)
+    ) {
+      return { totalTagBytes, audioOffset: totalTagBytes };
+    }
+    return { totalTagBytes, audioOffset: offset };
+  }
+
+  private detectAudioContainer(buf: Buffer): string {
+    if (buf.length < 12) return 'empty/too-small';
+    // ID3v2 tag header ("ID3")
+    if (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) return 'mp3';
+    // Raw MPEG Audio frame sync (0xFF 0xE0..0xFF)
+    if (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0) return 'mp3';
+    // MP4 / M4A ("....ftyp")
+    if (buf.subarray(4, 8).toString('ascii') === 'ftyp') return 'm4a/mp4';
+    // WebM / Matroska (EBML)
+    if (
+      buf[0] === 0x1a &&
+      buf[1] === 0x45 &&
+      buf[2] === 0xdf &&
+      buf[3] === 0xa3
+    ) {
+      return 'webm/mkv';
+    }
+    // WAV / AVI ("RIFF")
+    if (buf.subarray(0, 4).toString('ascii') === 'RIFF') return 'wav';
+    // OGG / Opus ("OggS")
+    if (buf.subarray(0, 4).toString('ascii') === 'OggS') return 'ogg/opus';
+    // FLAC ("fLaC")
+    if (buf.subarray(0, 4).toString('ascii') === 'fLaC') return 'flac';
+    return 'unknown';
+  }
+
+  async deleteMusicTrack(trackId: string): Promise<{ id: string }> {
+    return this.apiRequest<{ id: string }>(
+      `/api/music/tracks/${encodeURIComponent(trackId)}`,
+      { method: 'DELETE' },
+    );
+  }
+
+  async jukeboxPlay(roomId: string): Promise<SimapRoomMusicState> {
+    return this.apiRequest<SimapRoomMusicState>(
+      `/api/rooms/${encodeURIComponent(roomId)}/music/play`,
+      { method: 'POST' },
+    );
+  }
+
+  async jukeboxPause(roomId: string): Promise<SimapRoomMusicState> {
+    return this.apiRequest<SimapRoomMusicState>(
+      `/api/rooms/${encodeURIComponent(roomId)}/music/pause`,
+      { method: 'POST' },
+    );
+  }
+
+  async jukeboxSkip(
+    roomId: string,
+    trackId: string,
+  ): Promise<SimapRoomMusicState> {
+    return this.apiRequest<SimapRoomMusicState>(
+      `/api/rooms/${encodeURIComponent(roomId)}/music/skip`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ trackId }),
+      },
+    );
+  }
+
+  async jukeboxPick(
+    roomId: string,
+    currentTrackId: string | null,
+    trackId: string,
+  ): Promise<SimapRoomMusicState> {
+    return this.apiRequest<SimapRoomMusicState>(
+      `/api/rooms/${encodeURIComponent(roomId)}/music/pick`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ currentTrackId, trackId }),
+      },
+    );
+  }
+
+  async jukeboxAddPlaylist(
+    roomId: string,
+    trackId: string,
+  ): Promise<SimapRoomMusicState> {
+    return this.apiRequest<SimapRoomMusicState>(
+      `/api/rooms/${encodeURIComponent(roomId)}/music/playlist`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ trackId }),
+      },
+    );
+  }
+
+  async jukeboxRemovePlaylist(
+    roomId: string,
+    trackId: string,
+  ): Promise<SimapRoomMusicState> {
+    return this.apiRequest<SimapRoomMusicState>(
+      `/api/rooms/${encodeURIComponent(roomId)}/music/playlist/${encodeURIComponent(trackId)}`,
+      { method: 'DELETE' },
     );
   }
 

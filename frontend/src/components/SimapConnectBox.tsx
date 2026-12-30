@@ -160,12 +160,12 @@ export default function SimapConnectBox({
                 Kết nối Simap
               </h2>
               {isConnected ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[0.75rem] font-semibold text-emerald-300">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                   Online
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-bold text-zinc-950">
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-[0.75rem] font-bold text-zinc-950">
                   <span className="h-1.5 w-1.5 animate-ping rounded-full bg-zinc-950" />
                   Chưa kết nối
                 </span>
@@ -173,7 +173,7 @@ export default function SimapConnectBox({
             </div>
 
             {isConnected ? (
-              <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-300">
+              <p className="mt-0.5 flex items-center gap-1.5 text-[0.82rem] text-zinc-300">
                 <span className="font-medium text-emerald-300">
                   {status?.simapUser?.displayName || status?.simapUser?.email}
                 </span>
@@ -184,7 +184,7 @@ export default function SimapConnectBox({
                 </span>
               </p>
             ) : (
-              <p className="mt-0.5 text-[11px] font-medium text-amber-200/90">
+              <p className="mt-0.5 text-[0.82rem] font-medium text-amber-200/90">
                 Dán Simap Bearer Token để tải phòng & chat ngay
               </p>
             )}
@@ -195,7 +195,7 @@ export default function SimapConnectBox({
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-lg border border-zinc-700/80 bg-zinc-900/80 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800"
+            className="inline-flex items-center gap-1 rounded-lg border border-zinc-700/80 bg-zinc-900/80 px-2 py-1 text-[0.82rem] text-zinc-300 hover:bg-zinc-800"
           >
             {expanded ? 'Thu gọn' : 'Đổi token'}
             {expanded ? (
@@ -212,11 +212,11 @@ export default function SimapConnectBox({
         <form onSubmit={handleSaveAndTest} className="mt-3.5 space-y-2.5">
           <div>
             <div className="mb-1 flex items-center justify-between">
-              <label className="text-[11px] font-medium text-zinc-200">
+              <label className="text-[0.82rem] font-medium text-zinc-200">
                 Bearer Access Token (12h)
               </label>
               {config.hasSimapAccessToken && (
-                <span className="font-mono text-[10px] text-emerald-400">
+                <span className="font-mono text-[0.75rem] text-emerald-400">
                   {config.simapAccessTokenPreview}
                 </span>
               )}
@@ -237,7 +237,7 @@ export default function SimapConnectBox({
               }`}
             />
             {!isConnected && (
-              <p className="mt-1 text-[10px] leading-relaxed text-amber-100/75">
+              <p className="mt-1 text-[0.75rem] leading-relaxed text-amber-100/75">
                 Mở <b>simap.mmlabs.online</b> → <kbd className="rounded bg-zinc-900 px-1 py-0.5">F12</kbd> → <b>Network</b> → request <code>/api/me</code> → copy header <code>authorization</code>.
               </p>
             )}
@@ -246,7 +246,7 @@ export default function SimapConnectBox({
           <button
             type="button"
             onClick={() => setShowAdvanced((v) => !v)}
-            className="flex w-full items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950/50 px-2.5 py-1.5 text-[11px] text-zinc-300 hover:border-zinc-700"
+            className="flex w-full items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950/50 px-2.5 py-1.5 text-[0.82rem] text-zinc-300 hover:border-zinc-700"
           >
             <span>Tự gia hạn DaSSO Cookie (tùy chọn)</span>
             {showAdvanced ? (
@@ -263,7 +263,7 @@ export default function SimapConnectBox({
                 value={deviceCookie}
                 onChange={(e) => setDeviceCookie(e.target.value)}
                 placeholder="Cookie __Host-mm_device"
-                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-[0.82rem] text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
               />
               <div className="grid grid-cols-2 gap-2">
                 <input
@@ -271,14 +271,14 @@ export default function SimapConnectBox({
                   value={accountId}
                   onChange={(e) => setAccountId(e.target.value)}
                   placeholder="Account ID (auto)"
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
+                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-[0.82rem] text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
                 />
                 <input
                   type="text"
                   value={orgId}
                   onChange={(e) => setOrgId(e.target.value)}
                   placeholder="Org ID (auto)"
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
+                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-[0.82rem] text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
                 />
               </div>
             </div>
@@ -286,7 +286,7 @@ export default function SimapConnectBox({
 
           {feedback && (
             <div
-              className={`flex items-start gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] ${
+              className={`flex items-start gap-1.5 rounded-xl border px-2.5 py-2 text-[0.82rem] ${
                 feedback.ok
                   ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
                   : 'border-rose-500/35 bg-rose-500/10 text-rose-200'

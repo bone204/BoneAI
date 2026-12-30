@@ -75,6 +75,35 @@ export interface SimapMusicTrack {
   durationMs: number;
 }
 
+export interface SimapMusicLibraryTrack extends SimapMusicTrack {
+  hidden?: boolean;
+  own?: boolean;
+  uploadedByMe?: boolean;
+  canDelete?: boolean;
+  licence?: string | null;
+  sizeBytes?: number;
+  uploadedAt?: string;
+  uploadedByName?: string | null;
+  uploadedByDeactivated?: boolean;
+  uploadedBy?: {
+    memberId?: string;
+    name: string;
+    deactivated?: boolean;
+  } | null;
+}
+
+export interface SimapMusicLibraryResponse {
+  tracks: SimapMusicLibraryTrack[];
+  usedBytes: number;
+  limitBytes: number;
+  memberQuota?: {
+    used?: number;
+    limit?: number;
+    usedBytes?: number;
+    limitBytes?: number;
+  } | null;
+}
+
 export interface SimapMusicQueueItem {
   id: string;
   track: SimapMusicTrack;
@@ -98,8 +127,21 @@ export interface SimapRoomMusicState {
   startedAtMs?: number | null;
   pausedOffsetMs?: number | null;
   serverTimeMs?: number;
-  playlist?: unknown[];
+  playlist?: SimapMusicTrack[];
   queue?: SimapMusicQueueItem[];
+}
+
+export interface SimapPointsMeResponse {
+  balance?: number;
+  points?: number;
+  [key: string]: unknown;
+}
+
+export interface RoomMusicSnapshot {
+  state: SimapRoomMusicState;
+  settings: SimapPointsSettings | null;
+  balance: number | null;
+  fetchedAtMs: number;
 }
 
 export interface SimapPointsSettings {
