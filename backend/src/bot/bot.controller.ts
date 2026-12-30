@@ -21,6 +21,7 @@ import { AppConfigService, UpdateBotConfigDto } from '../config/config.service';
 import { BattleService } from '../battle/battle.service';
 import { GeminiService } from '../gemini/gemini.service';
 import { WorldService } from '../world/world.service';
+import { XidachService } from '../xidach/xidach.service';
 import { SimapEmoteKey } from '../world/world.types';
 import { BotService } from './bot.service';
 
@@ -32,6 +33,7 @@ export class BotController {
     private readonly battleService: BattleService,
     private readonly geminiService: GeminiService,
     private readonly worldService: WorldService,
+    private readonly xidachService: XidachService,
   ) {}
 
   @Get('status')
@@ -211,6 +213,67 @@ export class BotController {
   @Delete('rps/logs')
   clearRpsLogs() {
     this.battleService.clearLogs();
+    return { ok: true };
+  }
+
+  // --- Xì Dách (Vietnamese Blackjack) Auto-Play & Manual Endpoints ---
+
+  @Get('xidach/status')
+  getXidachStatus(@Query('refresh') refresh?: string) {
+    if (refresh === '1' || refresh === 'true') {
+      return this.xidachService.refreshState();
+    }
+    return this.xidachService.getStatus();
+  }
+
+  @Get('xidach/tables')
+  getXidachTables() {
+    return this.xidachService.detectTableRooms();
+  }
+
+  @Post('xidach/trigger-now')
+  triggerXidachNow() {
+    return this.xidachService.triggerNow();
+  }
+
+  @Post('xidach/bet')
+  manualXidachBet(@Body() body: { bet?: number }) {
+    if (typeof body?.bet !== 'number' || !Number.isFinite(body.bet) || body.bet < 1) {
+      throw new BadRequestException('Mức cược phải >= 1.');
+    }
+    return this.xidachService.manualBet(body.bet);
+  }
+
+  @Post('xidach/open')
+  manualXidachOpen(
+    @Body() body: { minBet?: number; maxBet?: number; bank?: number },
+  ) {
+    return this.xidachService.manualOpen(body || {});
+  }
+
+  @Post('xidach/deal')
+  manualXidachDeal() {
+    return this.xidachService.manualDeal();
+  }
+
+  @Post('xidach/cancel')
+  manualXidachCancel() {
+    return this.xidachService.manualCancel();
+  }
+
+  @Post('xidach/draw')
+  manualXidachDraw() {
+    return this.xidachService.manualDraw();
+  }
+
+  @Post('xidach/stand')
+  manualXidachStand() {
+    return this.xidachService.manualStand();
+  }
+
+  @Delete('xidach/logs')
+  clearXidachLogs() {
+    this.xidachService.clearLogs();
     return { ok: true };
   }
 

@@ -4,6 +4,7 @@ import { SimapModule } from './simap/simap.module';
 import { GeminiModule } from './gemini/gemini.module';
 import { BattleModule } from './battle/battle.module';
 import { WorldModule } from './world/world.module';
+import { XidachModule } from './xidach/xidach.module';
 import { BotModule } from './bot/bot.module';
 
 @Module({
@@ -13,6 +14,7 @@ import { BotModule } from './bot/bot.module';
     GeminiModule,
     WorldModule,
     BattleModule,
+    XidachModule,
     BotModule,
   ],
 })

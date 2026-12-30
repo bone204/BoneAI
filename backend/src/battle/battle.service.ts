@@ -133,6 +133,7 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
         await this.finalizePreviousBattleIfCleared(mine.battle);
         this.lastMyState = mine;
         this.activeBattle = mine.battle;
+        this.simapService.setGameActive('rps', this.isBattleActive(mine.battle));
         this.lastError = null;
         if (this.isBattleActive(mine.battle)) {
           this.lastTrackedBattleId = mine.battle!.id;
@@ -258,6 +259,7 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
       await this.finalizePreviousBattleIfCleared(mine.battle);
       this.lastMyState = mine;
       this.activeBattle = mine.battle;
+      this.simapService.setGameActive('rps', this.isBattleActive(mine.battle));
       if (this.isBattleActive(mine.battle)) {
         this.lastTrackedBattleId = mine.battle!.id;
       }
@@ -305,6 +307,11 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
             'Đã hết hạn mức cược cookie trong ngày (dailyLeft = 0).',
           );
         }
+        return;
+      }
+
+      // If another game (e.g. Xì Dách) is actively running, don't walk away mid-round!
+      if (!forceNow && this.simapService.getActiveOtherGame('rps')) {
         return;
       }
 
@@ -357,11 +364,23 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
         }
 
         this.lastJoinAttemptAt = Date.now();
+        const walk = await this.simapService.ensureNearGameFixture(
+          targetRoomId,
+          'arena',
+        );
+        if (walk.moved || walk.switchedRoom) {
+          this.addLog(
+            'info',
+            `🚶 Tự động chạy tới gần ${walk.fixtureName} (${walk.x}, ${walk.y}) để nhận thách đấu!`,
+          );
+        }
+
         const accepted = await this.simapService.acceptBattle(
           roomBattle.id,
           crypto.randomUUID(),
         );
         this.activeBattle = accepted.battle;
+        this.simapService.setGameActive('rps', this.isBattleActive(accepted.battle));
         this.lastOpenActionAt = Date.now();
         this.addLog(
           'info',
@@ -418,12 +437,24 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
         return;
       }
 
+      const walk = await this.simapService.ensureNearGameFixture(
+        targetRoomId,
+        'arena',
+      );
+      if (walk.moved || walk.switchedRoom) {
+        this.addLog(
+          'info',
+          `🚶 Tự động chạy tới gần ${walk.fixtureName} (${walk.x}, ${walk.y}) để mở sàn!`,
+        );
+      }
+
       const opened = await this.simapService.openBattle({
         requestId: crypto.randomUUID(),
         roomId: targetRoomId,
         stake: effectiveStake,
       });
       this.activeBattle = opened.battle;
+      this.simapService.setGameActive('rps', this.isBattleActive(opened.battle));
       this.lastOpenActionAt = Date.now();
       this.addLog(
         'info',
@@ -455,6 +486,7 @@ export class BattleService implements OnModuleInit, OnModuleDestroy {
       await this.finalizePreviousBattleIfCleared(mine.battle);
       this.lastMyState = mine;
       this.activeBattle = mine.battle;
+      this.simapService.setGameActive('rps', this.isBattleActive(mine.battle));
 
       if (!mine.battle) return;
       if (this.isBattleFinished(mine.battle)) {

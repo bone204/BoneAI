@@ -16,6 +16,12 @@ import {
   SimapSingleBattleResponse,
 } from '../battle/battle.types';
 import {
+  SimapXidachMeResponse,
+  SimapXidachRoomResponse,
+  SimapXidachRound,
+  SimapXidachSettingsResponse,
+} from '../xidach/xidach.types';
+import {
   SimapEmoteKey,
   SimapKudosBudget,
   SimapLook,
@@ -49,6 +55,8 @@ export interface SimapSseHandlers {
 export class SimapService {
   private readonly logger = new Logger(SimapService.name);
   private refreshInFlight: Promise<string> | null = null;
+  private cachedSelfMemberId = '';
+  private readonly activeGames = new Set<'rps' | 'xidach'>();
   private readonly audioCache = new Map<
     string,
     { buffer: Buffer; contentType: string; cachedAt: number }
@@ -476,6 +484,101 @@ export class SimapService {
     );
   }
 
+  // --- Xì Dách (Vietnamese Blackjack) API ---
+
+  async getXidachSettings(): Promise<SimapXidachSettingsResponse> {
+    return this.apiRequest<SimapXidachSettingsResponse>(
+      '/api/xidach/settings',
+      { method: 'GET' },
+    );
+  }
+
+  async getXidachRoom(roomId: string): Promise<SimapXidachRoomResponse> {
+    return this.apiRequest<SimapXidachRoomResponse>(
+      `/api/xidach?roomId=${encodeURIComponent(roomId)}`,
+      { method: 'GET' },
+    );
+  }
+
+  async getXidachMe(): Promise<SimapXidachMeResponse> {
+    return this.apiRequest<SimapXidachMeResponse>('/api/xidach/me', {
+      method: 'GET',
+    });
+  }
+
+  async openXidachRound(params: {
+    requestId: string;
+    roomId: string;
+    minBet: number;
+    maxBet: number;
+    bank: number;
+  }): Promise<{ serverNow: string; round: SimapXidachRound }> {
+    return this.apiRequest<{ serverNow: string; round: SimapXidachRound }>(
+      '/api/xidach/rounds',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(params),
+      },
+    );
+  }
+
+  async betXidachRound(
+    roundId: string,
+    bet: number,
+    requestId: string,
+  ): Promise<{ serverNow: string; round: SimapXidachRound }> {
+    return this.apiRequest<{ serverNow: string; round: SimapXidachRound }>(
+      `/api/xidach/rounds/${encodeURIComponent(roundId)}/bets`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ requestId, bet }),
+      },
+    );
+  }
+
+  async cancelXidachRound(
+    roundId: string,
+  ): Promise<{ serverNow: string; round: SimapXidachRound }> {
+    return this.apiRequest<{ serverNow: string; round: SimapXidachRound }>(
+      `/api/xidach/rounds/${encodeURIComponent(roundId)}/cancel`,
+      { method: 'POST' },
+    );
+  }
+
+  async dealXidachRound(
+    roundId: string,
+  ): Promise<{ serverNow: string; round: SimapXidachRound }> {
+    return this.apiRequest<{ serverNow: string; round: SimapXidachRound }>(
+      `/api/xidach/rounds/${encodeURIComponent(roundId)}/deal`,
+      { method: 'POST' },
+    );
+  }
+
+  async drawXidachCard(
+    roundId: string,
+    cardCount: number,
+  ): Promise<{ serverNow: string; round: SimapXidachRound }> {
+    return this.apiRequest<{ serverNow: string; round: SimapXidachRound }>(
+      `/api/xidach/rounds/${encodeURIComponent(roundId)}/draw`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cardCount }),
+      },
+    );
+  }
+
+  async standXidachHand(
+    roundId: string,
+  ): Promise<{ serverNow: string; round: SimapXidachRound }> {
+    return this.apiRequest<{ serverNow: string; round: SimapXidachRound }>(
+      `/api/xidach/rounds/${encodeURIComponent(roundId)}/stand`,
+      { method: 'POST' },
+    );
+  }
+
   // --- World / NPC / Emotes / Look / Kudos APIs ---
 
   async getKudosBudget(): Promise<SimapKudosBudget> {
@@ -511,6 +614,299 @@ export class SimapService {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ emote }),
       },
+    );
+  }
+
+  setGameActive(game: 'rps' | 'xidach', active: boolean): void {
+    if (active) {
+      this.activeGames.add(game);
+    } else {
+      this.activeGames.delete(game);
+    }
+  }
+
+  getActiveOtherGame(game: 'rps' | 'xidach'): 'rps' | 'xidach' | null {
+    for (const g of this.activeGames) {
+      if (g !== game) return g;
+    }
+    return null;
+  }
+
+  async getMyPresence(): Promise<{
+    presence: {
+      roomId: string;
+      roomCode?: string;
+      seatId?: string | null;
+    } | null;
+  }> {
+    return this.apiRequest('/api/me/presence', { method: 'GET' });
+  }
+
+  async checkInRoom(roomId: string): Promise<unknown> {
+    return this.apiRequest('/api/me/presence', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ roomId }),
+    });
+  }
+
+  async movePresenceRoom(roomId: string): Promise<unknown> {
+    return this.apiRequest('/api/me/presence/room', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ roomId }),
+    });
+  }
+
+  async getRoomLayout(roomId: string): Promise<{
+    layout: {
+      w: number;
+      h: number;
+      fixtures?: Array<{
+        id: string;
+        sprite: string;
+        x: number;
+        y: number;
+        rotation?: number;
+      }>;
+      seats?: Array<{
+        id?: string;
+        x: number;
+        y: number;
+        w?: number;
+        h?: number;
+      }>;
+    };
+    items?: Array<{
+      builtinKey: string;
+      w: number;
+      h: number;
+      group?: string;
+    }>;
+  }> {
+    return this.apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/layout`, {
+      method: 'GET',
+    });
+  }
+
+  async moveRoomPosition(
+    roomId: string,
+    x: number,
+    y: number,
+    opts: { sit?: boolean; anySpot?: boolean } = {},
+  ): Promise<{ position?: { x: number; y: number } | null }> {
+    const body: Record<string, unknown> = {
+      x,
+      y,
+      sit: Boolean(opts.sit),
+    };
+    if (opts.sit && opts.anySpot) {
+      body.anySpot = true;
+    }
+    return this.apiRequest(
+      `/api/rooms/${encodeURIComponent(roomId)}/position`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+    );
+  }
+
+  /**
+   * Ensures our character is checked into `roomId` and standing within Chebyshev distance <= 2
+   * of the requested game fixture (`arena` = RPS Pet Battle Arena, `xidach` = Xì Dách Table).
+   */
+  async ensureNearGameFixture(
+    roomId: string,
+    target: 'arena' | 'xidach',
+  ): Promise<{
+    moved: boolean;
+    alreadyNear: boolean;
+    switchedRoom: boolean;
+    x: number;
+    y: number;
+    fixtureName: string;
+  }> {
+    // 1. Resolve our memberId (cached)
+    if (!this.cachedSelfMemberId) {
+      const me = await this.getMe();
+      if (me?.member?.id) {
+        this.cachedSelfMemberId = me.member.id;
+      }
+    }
+
+    // 2. Ensure we are checked into `roomId`
+    let switchedRoom = false;
+    const myPres = await this.getMyPresence().catch(() => null);
+    if (!myPres?.presence) {
+      await this.checkInRoom(roomId);
+      switchedRoom = true;
+    } else if (myPres.presence.roomId !== roomId) {
+      await this.movePresenceRoom(roomId);
+      switchedRoom = true;
+    }
+
+    // 3. Read room layout & locate target fixture
+    const [layoutRes, posRes] = await Promise.all([
+      this.getRoomLayout(roomId),
+      this.getRoomPositions(roomId).catch(() => ({ roomId, positions: [] })),
+    ]);
+
+    const fixtures = layoutRes?.layout?.fixtures || [];
+    const itemsByKey = new Map(
+      (layoutRes?.items || []).map((it) => [it.builtinKey, it]),
+    );
+
+    const fixture = fixtures.find((f) => {
+      const sp = (f.sprite || '').toLowerCase();
+      if (target === 'arena') {
+        return sp === 'arena.pet' || sp.startsWith('arena.');
+      }
+      return sp === 'table.xidach.large' || sp === 'table.xidach' || sp.startsWith('table.xidach');
+    });
+
+    if (!fixture) {
+      throw new Error(
+        target === 'arena'
+          ? 'Không tìm thấy sàn đấu Kéo Búa Bao (arena.pet) trong bản đồ phòng.'
+          : 'Không tìm thấy bàn Xì Dách (table.xidach) trong bản đồ phòng.',
+      );
+    }
+
+    const getFixtureDims = (sp: string, rot?: number): [number, number] => {
+      const item = itemsByKey.get(sp);
+      let w = item?.w ?? (sp === 'table.xidach.large' ? 7 : sp.startsWith('arena') || sp.startsWith('table.xidach') ? 3 : 1);
+      let h = item?.h ?? (sp === 'table.xidach.large' ? 5 : sp.startsWith('arena') || sp.startsWith('table.xidach') ? 2 : 1);
+      if (rot === 90 || rot === 270) {
+        [w, h] = [h, w];
+      }
+      return [w, h];
+    };
+
+    const [fw, fh] = getFixtureDims(fixture.sprite, fixture.rotation);
+    const fx = fixture.x;
+    const fy = fixture.y;
+    const fixtureName =
+      target === 'arena' ? 'Sàn đấu Kéo Búa Bao' : 'Bàn Xì Dách';
+
+    const chebyshevToFixture = (px: number, py: number): number =>
+      Math.max(
+        Math.max(fx - px, 0, px - (fx + fw - 1)),
+        Math.max(fy - py, 0, py - (fy + fh - 1)),
+      );
+
+    // 4. Check if already standing/sitting within distance <= 2 of the fixture!
+    const myPos = (posRes.positions || []).find(
+      (p) => p.memberId === this.cachedSelfMemberId,
+    );
+    if (!switchedRoom && myPos && chebyshevToFixture(myPos.x, myPos.y) <= 2) {
+      return {
+        moved: false,
+        alreadyNear: true,
+        switchedRoom: false,
+        x: myPos.x,
+        y: myPos.y,
+        fixtureName,
+      };
+    }
+
+    // 5. Build obstacle + occupied tile sets
+    const mapW = layoutRes?.layout?.w || 30;
+    const mapH = layoutRes?.layout?.h || 15;
+    const blocked = new Set<string>();
+
+    for (const f of fixtures) {
+      const sp = (f.sprite || '').toLowerCase();
+      // Floor rugs / mats are walkable
+      if (sp === 'rug' || sp.startsWith('rug.') || sp.startsWith('floor.')) {
+        continue;
+      }
+      const [w, h] = getFixtureDims(f.sprite, f.rotation);
+      for (let dx = 0; dx < w; dx++) {
+        for (let dy = 0; dy < h; dy++) {
+          blocked.add(`${f.x + dx},${f.y + dy}`);
+        }
+      }
+    }
+
+    for (const seat of layoutRes?.layout?.seats || []) {
+      const sw = seat.w ?? 1;
+      const sh = seat.h ?? 1;
+      for (let dx = 0; dx < sw; dx++) {
+        for (let dy = 0; dy < sh; dy++) {
+          blocked.add(`${seat.x + dx},${seat.y + dy}`);
+        }
+      }
+    }
+
+    const occupied = new Set<string>();
+    for (const p of posRes.positions || []) {
+      if (p.memberId !== this.cachedSelfMemberId) {
+        occupied.add(`${p.x},${p.y}`);
+      }
+    }
+
+    // 6. Gather candidate tiles at distance 1..2 around the fixture, preferring unblocked & unoccupied
+    const curX = myPos?.x ?? Math.floor(mapW / 2);
+    const curY = myPos?.y ?? Math.floor(mapH / 2);
+    const candidates: Array<{
+      x: number;
+      y: number;
+      ring: number;
+      occ: number;
+      travel: number;
+    }> = [];
+
+    for (let x = Math.max(0, fx - 2); x <= Math.min(mapW - 1, fx + fw + 1); x++) {
+      for (let y = Math.max(0, fy - 2); y <= Math.min(mapH - 1, fy + fh + 1); y++) {
+        const ring = chebyshevToFixture(x, y);
+        if (ring < 1 || ring > 2) continue;
+        const key = `${x},${y}`;
+        if (blocked.has(key)) continue;
+        const occ = occupied.has(key) ? 1 : 0;
+        const travel = Math.hypot(x - curX, y - curY);
+        candidates.push({ x, y, ring, occ, travel });
+      }
+    }
+
+    candidates.sort(
+      (a, b) => a.occ - b.occ || a.ring - b.ring || a.travel - b.travel,
+    );
+
+    if (candidates.length === 0) {
+      throw new Error(`Không tìm được ô trống nào quanh ${fixtureName}.`);
+    }
+
+    // 7. Try walking to the best candidate tile (up to 8 attempts if a tile is blocked server-side)
+    let lastErr = '';
+    for (const cand of candidates.slice(0, 8)) {
+      try {
+        const res = await this.moveRoomPosition(roomId, cand.x, cand.y, {
+          sit: false,
+        });
+        const finalX = res?.position?.x ?? cand.x;
+        const finalY = res?.position?.y ?? cand.y;
+        if (chebyshevToFixture(finalX, finalY) <= 2) {
+          this.logger.log(
+            `Auto-walked near ${fixtureName} in room ${roomId} -> (${finalX}, ${finalY})`,
+          );
+          return {
+            moved: true,
+            alreadyNear: false,
+            switchedRoom,
+            x: finalX,
+            y: finalY,
+            fixtureName,
+          };
+        }
+      } catch (err) {
+        lastErr = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    throw new Error(
+      `Không thể chạy lại gần ${fixtureName}${lastErr ? `: ${lastErr}` : ''}.`,
     );
   }
 

@@ -38,6 +38,20 @@ export interface BotConfig {
     | 'copy_last'
     | 'random';
   rpsStopBelowBalance: number;
+  xidachEnabled: boolean;
+  xidachRoomId: string;
+  xidachMode: 'join_only' | 'join_or_open' | 'open_only';
+  xidachBet: number;
+  xidachMaxBet: number;
+  xidachBankerMinBet: number;
+  xidachBankerMaxBet: number;
+  xidachBankerBank: number;
+  xidachIntervalMinutes: number;
+  xidachAutoDealSeconds: number;
+  xidachStrategy: 'optimal_ev' | 'balanced' | 'safe' | 'ngu_linh_hunter';
+  xidachPlayerStrategy: 'optimal_ev' | 'balanced' | 'safe' | 'ngu_linh_hunter';
+  xidachBankerStrategy: 'optimal_ev' | 'balanced' | 'safe' | 'ngu_linh_hunter';
+  xidachStopBelowBalance: number;
   npcMirrorEmotes: boolean;
   npcGreetArrivals: boolean;
   npcCelebrateRps: boolean;
@@ -125,6 +139,20 @@ export class AppConfigService {
       rpsMode: 'join_or_open',
       rpsStrategy: 'psychology',
       rpsStopBelowBalance: 0,
+      xidachEnabled: false,
+      xidachRoomId: '',
+      xidachMode: 'join_only',
+      xidachBet: 50,
+      xidachMaxBet: 200,
+      xidachBankerMinBet: 10,
+      xidachBankerMaxBet: 100,
+      xidachBankerBank: 300,
+      xidachIntervalMinutes: 3,
+      xidachAutoDealSeconds: 25,
+      xidachStrategy: 'optimal_ev',
+      xidachPlayerStrategy: 'optimal_ev',
+      xidachBankerStrategy: 'optimal_ev',
+      xidachStopBelowBalance: 200,
       npcMirrorEmotes: true,
       npcGreetArrivals: true,
       npcCelebrateRps: true,
@@ -330,6 +358,109 @@ export class AppConfigService {
       next.rpsStopBelowBalance = Math.max(
         0,
         Math.min(1000000, Math.round(patch.rpsStopBelowBalance)),
+      );
+    }
+    if (typeof patch.xidachEnabled === 'boolean') {
+      next.xidachEnabled = patch.xidachEnabled;
+    }
+    if (typeof patch.xidachRoomId === 'string') {
+      next.xidachRoomId = patch.xidachRoomId.trim();
+    }
+    if (
+      patch.xidachMode === 'join_only' ||
+      patch.xidachMode === 'join_or_open' ||
+      patch.xidachMode === 'open_only'
+    ) {
+      next.xidachMode = patch.xidachMode;
+    }
+    if (typeof patch.xidachBet === 'number' && Number.isFinite(patch.xidachBet)) {
+      next.xidachBet = Math.max(1, Math.min(1_000_000, Math.round(patch.xidachBet)));
+    }
+    if (
+      typeof patch.xidachMaxBet === 'number' &&
+      Number.isFinite(patch.xidachMaxBet)
+    ) {
+      next.xidachMaxBet = Math.max(
+        1,
+        Math.min(1_000_000, Math.round(patch.xidachMaxBet)),
+      );
+    }
+    if (
+      typeof patch.xidachBankerMinBet === 'number' &&
+      Number.isFinite(patch.xidachBankerMinBet)
+    ) {
+      next.xidachBankerMinBet = Math.max(
+        1,
+        Math.min(1_000_000, Math.round(patch.xidachBankerMinBet)),
+      );
+    }
+    if (
+      typeof patch.xidachBankerMaxBet === 'number' &&
+      Number.isFinite(patch.xidachBankerMaxBet)
+    ) {
+      next.xidachBankerMaxBet = Math.max(
+        next.xidachBankerMinBet,
+        Math.min(1_000_000, Math.round(patch.xidachBankerMaxBet)),
+      );
+    }
+    if (
+      typeof patch.xidachBankerBank === 'number' &&
+      Number.isFinite(patch.xidachBankerBank)
+    ) {
+      next.xidachBankerBank = Math.max(
+        next.xidachBankerMaxBet * 2,
+        Math.min(1_000_000_000, Math.round(patch.xidachBankerBank)),
+      );
+    }
+    if (
+      typeof patch.xidachIntervalMinutes === 'number' &&
+      Number.isFinite(patch.xidachIntervalMinutes)
+    ) {
+      next.xidachIntervalMinutes = Math.max(
+        1,
+        Math.min(180, Math.round(patch.xidachIntervalMinutes)),
+      );
+    }
+    if (
+      typeof patch.xidachAutoDealSeconds === 'number' &&
+      Number.isFinite(patch.xidachAutoDealSeconds)
+    ) {
+      next.xidachAutoDealSeconds = Math.max(
+        0,
+        Math.min(60, Math.round(patch.xidachAutoDealSeconds)),
+      );
+    }
+    if (
+      patch.xidachStrategy === 'optimal_ev' ||
+      patch.xidachStrategy === 'balanced' ||
+      patch.xidachStrategy === 'safe' ||
+      patch.xidachStrategy === 'ngu_linh_hunter'
+    ) {
+      next.xidachStrategy = patch.xidachStrategy;
+    }
+    if (
+      patch.xidachPlayerStrategy === 'optimal_ev' ||
+      patch.xidachPlayerStrategy === 'balanced' ||
+      patch.xidachPlayerStrategy === 'safe' ||
+      patch.xidachPlayerStrategy === 'ngu_linh_hunter'
+    ) {
+      next.xidachPlayerStrategy = patch.xidachPlayerStrategy;
+    }
+    if (
+      patch.xidachBankerStrategy === 'optimal_ev' ||
+      patch.xidachBankerStrategy === 'balanced' ||
+      patch.xidachBankerStrategy === 'safe' ||
+      patch.xidachBankerStrategy === 'ngu_linh_hunter'
+    ) {
+      next.xidachBankerStrategy = patch.xidachBankerStrategy;
+    }
+    if (
+      typeof patch.xidachStopBelowBalance === 'number' &&
+      Number.isFinite(patch.xidachStopBelowBalance)
+    ) {
+      next.xidachStopBelowBalance = Math.max(
+        0,
+        Math.min(100_000_000, Math.round(patch.xidachStopBelowBalance)),
       );
     }
     if (typeof patch.npcMirrorEmotes === 'boolean') {

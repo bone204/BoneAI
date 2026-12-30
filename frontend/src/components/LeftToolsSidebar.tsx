@@ -19,6 +19,7 @@ import {
   Send,
   Sliders,
   SmilePlus,
+  Spade,
   Sparkles,
   Swords,
   Trash2,
@@ -35,10 +36,11 @@ import {
 } from '@/lib/api';
 import SimapConnectBox from './SimapConnectBox';
 import RpsBattleTab from './RpsBattleTab';
+import XidachTab from './XidachTab';
 import TokenUsageTab from './TokenUsageTab';
 import WorldNpcKudosTab from './WorldNpcKudosTab';
 
-type ToolTab = 'rooms' | 'rules' | 'rps' | 'world' | 'tokens' | 'ai';
+type ToolTab = 'rooms' | 'rules' | 'rps' | 'xidach' | 'world' | 'tokens' | 'ai';
 
 interface Props {
   config: PublicBotConfig;
@@ -340,13 +342,14 @@ export default function LeftToolsSidebar({
 
       {/* 2. All Other Tools Grouped Inside Left Panel */}
       <div className="flex min-h-[280px] flex-1 flex-col rounded-2xl border border-zinc-800 bg-zinc-900/70 shadow-xl overflow-hidden">
-        {/* Compact Tool Tabs (2 neat rows of 3) */}
+        {/* Compact Tool Tabs */}
         <div className="grid grid-cols-3 border-b border-zinc-800 bg-zinc-950/60 p-1.5 gap-1">
           {(
             [
               { key: 'rooms', label: 'Phòng', icon: DoorOpen },
               { key: 'rules', label: 'Luật', icon: Sliders },
               { key: 'rps', label: 'Solo RPS', icon: Swords },
+              { key: 'xidach', label: 'Xì Dách', icon: Spade },
               { key: 'world', label: 'NPC & Kudos', icon: SmilePlus },
               { key: 'tokens', label: 'Token AI', icon: BarChart3 },
               { key: 'ai', label: 'AI & Log', icon: Sparkles },
@@ -792,6 +795,15 @@ export default function LeftToolsSidebar({
           {/* TAB 3: ROCK-PAPER-SCISSORS SOLO COOKIE */}
           {toolTab === 'rps' && (
             <RpsBattleTab
+              config={config}
+              simapConnected={Boolean(status?.simapConnected)}
+              onUpdated={onUpdated}
+            />
+          )}
+
+          {/* TAB 4: XÌ DÁCH AUTO-PLAY & LIVE TABLE */}
+          {toolTab === 'xidach' && (
+            <XidachTab
               config={config}
               simapConnected={Boolean(status?.simapConnected)}
               onUpdated={onUpdated}

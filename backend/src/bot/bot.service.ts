@@ -11,6 +11,7 @@ import { BattleService } from '../battle/battle.service';
 import { GeminiService } from '../gemini/gemini.service';
 import { SimapService } from '../simap/simap.service';
 import { WorldService } from '../world/world.service';
+import { XidachService } from '../xidach/xidach.service';
 import {
   SimapChatMessage,
   SimapMeResponse,
@@ -48,7 +49,7 @@ interface RoomWatcher {
 }
 
 export interface DashboardStreamEvent {
-  type: 'status' | 'activity' | 'chat' | 'music' | 'ping';
+  type: 'status' | 'activity' | 'chat' | 'music' | 'xidach' | 'ping';
   payload: unknown;
 }
 
@@ -84,6 +85,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     private readonly geminiService: GeminiService,
     private readonly battleService: BattleService,
     private readonly worldService: WorldService,
+    private readonly xidachService: XidachService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -198,6 +200,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     this.configService.update(patch);
     await this.syncWatchers();
     this.battleService.onConfigUpdated();
+    this.xidachService.onConfigUpdated();
     this.emitStatus();
     return {
       config: this.configService.getPublic(),
@@ -609,6 +612,12 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
               void this.pullNewMessages(watcher);
             } else if (kind === 'battle') {
               this.battleService.onBattleSignal();
+            } else if (kind === 'xidach') {
+              this.xidachService.onXidachSignal();
+              this.events$.next({
+                type: 'xidach',
+                payload: { roomId: watcher.roomId, timestamp: Date.now() },
+              });
             } else if (kind === 'emotes') {
               void this.worldService.onRoomEmotesSignal(
                 watcher.roomId,
