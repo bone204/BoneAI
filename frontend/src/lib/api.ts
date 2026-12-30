@@ -11,6 +11,7 @@ export interface PublicBotConfig {
   enabledRoomIds: string[];
   replyToAllMessages: boolean;
   triggerOnMention: boolean;
+  requireBotAfterMention: boolean;
   triggerKeywords: string[];
   replyMentionAuthor: boolean;
   autoThankCookies: boolean;

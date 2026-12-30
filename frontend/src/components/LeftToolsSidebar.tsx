@@ -131,6 +131,9 @@ export default function LeftToolsSidebar({
     config.replyToAllMessages ?? false,
   );
   const [triggerOnMention, setTriggerOnMention] = useState(config.triggerOnMention);
+  const [requireBotAfterMention, setRequireBotAfterMention] = useState(
+    config.requireBotAfterMention ?? true,
+  );
   const [replyMentionAuthor, setReplyMentionAuthor] = useState(config.replyMentionAuthor);
   const [autoThankCookies, setAutoThankCookies] = useState(
     config.autoThankCookies ?? true,
@@ -216,6 +219,7 @@ export default function LeftToolsSidebar({
       const res = await botApi.updateConfig({
         replyToAllMessages,
         triggerOnMention,
+        requireBotAfterMention,
         replyMentionAuthor,
         autoThankCookies,
         cookieThankTemplate,
@@ -535,22 +539,45 @@ export default function LeftToolsSidebar({
                 </label>
 
                 {!replyToAllMessages && (
-                  <label className="flex cursor-pointer items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2.5">
-                    <div>
-                      <p className="text-xs font-medium text-zinc-100">
-                        Trả lời khi bị @mention
-                      </p>
-                      <p className="text-[0.75rem] text-zinc-500">
-                        Kích hoạt khi đồng nghiệp tag tên bạn
-                      </p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={triggerOnMention}
-                      onChange={(e) => setTriggerOnMention(e.target.checked)}
-                      className="h-4 w-4 accent-emerald-500"
-                    />
-                  </label>
+                  <>
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2.5">
+                      <div>
+                        <p className="text-xs font-medium text-zinc-100">
+                          Trả lời khi bị @mention
+                        </p>
+                        <p className="text-[0.75rem] text-zinc-500">
+                          Kích hoạt khi đồng nghiệp tag tên bạn
+                        </p>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={triggerOnMention}
+                        onChange={(e) => setTriggerOnMention(e.target.checked)}
+                        className="h-4 w-4 accent-emerald-500"
+                      />
+                    </label>
+
+                    {triggerOnMention && (
+                      <label className="ml-3 flex cursor-pointer items-center justify-between rounded-xl border border-sky-500/30 bg-sky-500/5 px-3 py-2">
+                        <div>
+                          <p className="text-xs font-medium text-sky-200">
+                            Bắt buộc có chữ <code className="rounded bg-zinc-900 px-1 py-0.5 text-sky-300">bot</code> ngay sau @tag
+                          </p>
+                          <p className="text-[0.72rem] text-zinc-400">
+                            Chỉ trả lời khi nhắn dạng <b>@Bone` bot ...</b> (tag gọi bạn thật sẽ không rep)
+                          </p>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={requireBotAfterMention}
+                          onChange={(e) =>
+                            setRequireBotAfterMention(e.target.checked)
+                          }
+                          className="h-4 w-4 accent-sky-400"
+                        />
+                      </label>
+                    )}
+                  </>
                 )}
 
                 <label className="flex cursor-pointer items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2.5">

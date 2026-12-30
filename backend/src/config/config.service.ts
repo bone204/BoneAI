@@ -15,6 +15,7 @@ export interface BotConfig {
   enabledRoomIds: string[];
   replyToAllMessages: boolean;
   triggerOnMention: boolean;
+  requireBotAfterMention: boolean;
   triggerKeywords: string[];
   replyMentionAuthor: boolean;
   autoThankCookies: boolean;
@@ -120,7 +121,8 @@ export class AppConfigService {
       enabledRoomIds: [],
       replyToAllMessages: false,
       triggerOnMention: true,
-      triggerKeywords: ['bone', 'bo ne', 'bò né', 'boneai'],
+      requireBotAfterMention: true,
+      triggerKeywords: [],
       replyMentionAuthor: true,
       autoThankCookies: true,
       cookieThankTemplate:
@@ -271,6 +273,9 @@ export class AppConfigService {
     }
     if (typeof patch.triggerOnMention === 'boolean') {
       next.triggerOnMention = patch.triggerOnMention;
+    }
+    if (typeof patch.requireBotAfterMention === 'boolean') {
+      next.requireBotAfterMention = patch.requireBotAfterMention;
     }
     if (Array.isArray(patch.triggerKeywords)) {
       next.triggerKeywords = Array.from(

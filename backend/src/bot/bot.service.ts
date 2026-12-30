@@ -770,6 +770,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
             selfMemberId,
             selfDisplayName,
             cfg.triggerOnMention,
+            cfg.requireBotAfterMention,
             cfg.triggerKeywords,
           );
 
@@ -1060,33 +1061,62 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     return regex.test(normalizedBody);
   }
 
+  private hasBotWordRightAfter(afterText: string): boolean {
+    const norm = this.normalizeVietnamese(afterText);
+    return /^[\s,:;.\-–—]*bot(?=$|[^a-z0-9])/.test(norm);
+  }
+
   private matchTrigger(
     msg: SimapChatMessage,
     selfMemberId: string,
     selfDisplayName: string,
     triggerOnMention: boolean,
+    requireBotAfterMention: boolean,
     triggerKeywords: string[],
   ): string | null {
     const bodyRaw = msg.body || '';
     const bodyLower = bodyRaw.toLowerCase();
     const bodyNorm = this.normalizeVietnamese(bodyRaw);
+    const codepoints = [...bodyRaw];
 
     if (triggerOnMention) {
-      if (
-        selfMemberId &&
-        Array.isArray(msg.mentions) &&
-        msg.mentions.some((m) => m.memberId === selfMemberId)
-      ) {
-        return '@mention';
+      if (selfMemberId && Array.isArray(msg.mentions)) {
+        const selfMentions = msg.mentions.filter(
+          (m) => m.memberId === selfMemberId,
+        );
+        if (selfMentions.length > 0) {
+          if (!requireBotAfterMention) {
+            return '@mention';
+          }
+          for (const m of selfMentions) {
+            const after = codepoints.slice(m.end).join('');
+            if (this.hasBotWordRightAfter(after)) {
+              return '@mention + bot';
+            }
+          }
+        }
       }
+
       if (selfDisplayName) {
         const cleanSelf = selfDisplayName.replace(/[`'"]+$/g, '').trim();
-        if (
-          bodyLower.includes(`@${selfDisplayName.toLowerCase()}`) ||
-          (cleanSelf &&
-            bodyNorm.includes(`@${this.normalizeVietnamese(cleanSelf)}`))
-        ) {
-          return `@${selfDisplayName}`;
+        const patterns = [
+          `@${selfDisplayName.toLowerCase()}`,
+          ...(cleanSelf ? [`@${this.normalizeVietnamese(cleanSelf)}`] : []),
+        ];
+
+        for (const pat of patterns) {
+          const hay = pat === patterns[0] ? bodyLower : bodyNorm;
+          let idx = hay.indexOf(pat);
+          while (idx !== -1) {
+            if (!requireBotAfterMention) {
+              return `@${selfDisplayName}`;
+            }
+            const after = hay.slice(idx + pat.length);
+            if (this.hasBotWordRightAfter(after)) {
+              return `@${selfDisplayName} + bot`;
+            }
+            idx = hay.indexOf(pat, idx + pat.length);
+          }
         }
       }
     }
