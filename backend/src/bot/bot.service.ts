@@ -934,14 +934,18 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         }
       }
 
-      // Live lightweight summary of BoneAI's own data (RPS data collection + skip detective)
+      // Live lightweight summary of BoneAI's own data (RPS + Xì Dách + skip detective)
       const rpsSnap = this.battleService.getStatus();
+      const xdSnap = this.xidachService.getStatus();
       const worldSnap = this.worldService.getStatus();
       const totalRoundsCollected = rpsSnap.opponentInsights.reduce(
         (sum, o) => sum + o.roundsSeen,
         0,
       );
-      const botRuntimeInfo = `Kéo Búa Bao đã collect ${totalRoundsCollected} lượt ra chiêu từ ${rpsSnap.opponentInsights.length} đối thủ (thành tích ${rpsSnap.stats.wins} thắng / ${rpsSnap.stats.losses} thua / ${rpsSnap.stats.draws} hòa, lãi ròng ${rpsSnap.stats.netCookies >= 0 ? '+' : ''}${rpsSnap.stats.netCookies} 🍪); Thám tử skip nhạc đã bắt ${worldSnap.stats.skipsDetected} ca.`;
+      const botRuntimeInfo =
+        `Kéo Búa Bao đã collect ${totalRoundsCollected} lượt từ ${rpsSnap.opponentInsights.length} đối thủ (${rpsSnap.stats.wins}T/${rpsSnap.stats.losses}B/${rpsSnap.stats.draws}H, ${rpsSnap.stats.netCookies >= 0 ? '+' : ''}${rpsSnap.stats.netCookies} 🍪); ` +
+        `Xì Dách (Auto-Play ${xdSnap.enabled ? 'ĐANG BẬT' : 'ĐANG TẮT'}, chế độ ${cfg.xidachMode}, chờ thêm ${cfg.xidachAutoDealSeconds}s sau tụ cuối): đã đánh ${xdSnap.stats.roundsPlayed} ván (${xdSnap.stats.wins}T/${xdSnap.stats.losses}B/${xdSnap.stats.ties}H, lãi ${xdSnap.stats.netCookies >= 0 ? '+' : ''}${xdSnap.stats.netCookies} 🍪; đã thu data của ${xdSnap.opponentInsights.length} người chơi); ` +
+        `Thám tử skip nhạc đã bắt ${worldSnap.stats.skipsDetected} ca.`;
 
       const willPrefixMention = Boolean(
         !isSelfTestCommand &&
